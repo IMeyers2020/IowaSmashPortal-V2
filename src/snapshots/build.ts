@@ -2,6 +2,7 @@ import type { RawEvent, RawTournament } from "../ingest/raw";
 import { weekStartOf } from "../lib/week";
 import { REGIONS } from "../regions/config";
 import { configRegionResolver, deriveRegion } from "../regions/derive";
+import { rankPlayers } from "../stats/rankings";
 import { computePlayers, type PlayerStats, type RegionResolver } from "../stats/players";
 
 export const SCHEMA_VERSION = 1;
@@ -115,6 +116,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
     schemaVersion: SCHEMA_VERSION,
     regions: REGIONS.map((r) => ({ slug: r.slug, name: r.name })),
   });
+  addRankings(files, raws, opts);
   files["manifest.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, dataUpdatedAt: opts.generatedAt });
   return files;
 }
@@ -140,4 +142,43 @@ function playerSnapshot(p: PlayerStats, tournaments: Map<number, RawTournament>)
       return { tournamentId: h.tournamentId, tournamentSlug: cosmeticSlug(t.slug), tournamentName: t.name, startAt: h.startAt, placement: h.placement, seed: h.seed };
     }),
   };
+}
+
+export const PERIODS = ["this-year", "last-year", "all-time"] as const;
+export type RankingPeriod = (typeof PERIODS)[number];
+export interface RankingsSnapshot {
+  schemaVersion: number;
+  scope: string;
+  period: RankingPeriod;
+  /** Calendar year for this-year/last-year; null for all-time. */
+  year: number | null;
+  /** ISO start time of the newest Iowa tournament covered. */
+  asOf: string;
+  entries: Array<{ rank: number; id: number; slug: string; gamerTag: string; region: string | null; winRate: number; setsWon: number; setsPlayed: number }>;
+}
+
+/** rankings/<scope>/<period>.json for statewide and every Region. Region lists hold only players assigned to that Region. */
+function addRankings(files: Record<string, string>, raws: RawTournament[], opts: { generatedAt: string; resolver?: RegionResolver }) {
+  const thisYear = +new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric" }).format(new Date(opts.generatedAt));
+  const resolver = opts.resolver ?? configRegionResolver(REGIONS);
+  // Stamp with the newest data covered, not the build time, so unchanged rankings keep an identical hash.
+  const latest = Math.max(0, ...raws.filter((t) => t.addrState === "IA").map((t) => t.startAt));
+  const asOf = latest ? new Date(latest * 1000).toISOString() : opts.generatedAt;
+  const periods: Record<RankingPeriod, { year: number | null; setYears?: { from: number; to: number } }> = {
+    "this-year": { year: thisYear, setYears: { from: thisYear, to: thisYear } },
+    "last-year": { year: thisYear - 1, setYears: { from: thisYear - 1, to: thisYear - 1 } },
+    "all-time": { year: null },
+  };
+  for (const period of PERIODS) {
+    const { year, setYears } = periods[period];
+    const ranked = rankPlayers(computePlayers(raws, { resolver, setYears }));
+    for (const scope of ["statewide", ...REGIONS.map((r) => r.slug)]) {
+      const entries = (scope === "statewide" ? ranked : ranked.filter((p) => p.region === scope)).map((p, i) => ({
+        rank: i + 1, id: p.id, slug: playerSlug(p.gamerTag), gamerTag: p.gamerTag, region: p.region,
+        winRate: p.winRate, setsWon: p.setsWon, setsPlayed: p.setsPlayed,
+      }));
+      const snap: RankingsSnapshot = { schemaVersion: SCHEMA_VERSION, scope, period, year, asOf, entries };
+      files[`rankings/${scope}/${period}.json`] = JSON.stringify(snap);
+    }
+  }
 }

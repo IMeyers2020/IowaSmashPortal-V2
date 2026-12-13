@@ -30,6 +30,12 @@ describe("PortalStack (ADR 0001 constraints)", () => {
     });
   });
 
+  it("rewrites the rankings URL to the exported rankings page", () => {
+    template.hasResourceProperties("AWS::CloudFront::Function", {
+      FunctionCode: Match.stringLikeRegexp("/rankings\\.html"),
+    });
+  });
+
   it("rewrites player URLs to the exported players page", () => {
     template.hasResourceProperties("AWS::CloudFront::Function", {
       FunctionCode: Match.stringLikeRegexp("/players\\.html"),
