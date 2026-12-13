@@ -1,4 +1,7 @@
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { CfnOutput, CfnParameter, Duration, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
+import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
@@ -13,6 +16,10 @@ export interface PortalStackProps extends StackProps {
   budgetEmail: string;
   /** Monthly budget in USD; ADR 0001 sets the alert near $1.50. */
   budgetUsd?: number;
+  /** Hosted UI domain prefix; must be unique per region. */
+  cognitoDomainPrefix?: string;
+  /** Hard throttle on the admin write endpoint (ADR 0001). */
+  adminReservedConcurrency?: number;
 }
 
 export class PortalStack extends Stack {
@@ -77,6 +84,65 @@ export class PortalStack extends Stack {
         distributionPaths: ["/*"],
       });
     }
+
+    // Google OAuth credentials are supplied at deploy time (never committed).
+    const googleClientId = new CfnParameter(this, "GoogleClientId", { type: "String", noEcho: true });
+    const googleClientSecret = new CfnParameter(this, "GoogleClientSecret", { type: "String", noEcho: true });
+
+    // Single pool, Google federation only: no self sign-up, no email/password, no Discord.
+    const userPool = new cognito.UserPool(this, "UserPool", {
+      selfSignUpEnabled: false,
+      signInAliases: { email: true },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const google = new cognito.UserPoolIdentityProviderGoogle(this, "Google", {
+      userPool,
+      clientId: googleClientId.valueAsString,
+      clientSecretValue: SecretValue.cfnParameter(googleClientSecret),
+      scopes: ["openid", "email", "profile"],
+      attributeMapping: { email: cognito.ProviderAttribute.GOOGLE_EMAIL },
+    });
+    // Manually assigned: add the Admin's Google user to this group in the console.
+    new cognito.CfnUserPoolGroup(this, "AdminGroup", { userPoolId: userPool.userPoolId, groupName: "admin" });
+
+    const siteUrl = `https://${distribution.distributionDomainName}`;
+    const userPoolClient = userPool.addClient("WebClient", {
+      generateSecret: false,
+      supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.GOOGLE],
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
+        callbackUrls: [`${siteUrl}/auth/callback.html`, "http://localhost:3000/auth/callback/"],
+        logoutUrls: [`${siteUrl}/`, "http://localhost:3000/"],
+      },
+    });
+    userPoolClient.node.addDependency(google);
+    const domain = userPool.addDomain("HostedUi", {
+      cognitoDomain: { domainPrefix: props.cognitoDomainPrefix ?? "iowa-smash-portal" },
+    });
+
+    // Outside any VPC; reserved concurrency is the hard throttle on the write endpoint.
+    const adminFn = new nodejs.NodejsFunction(this, "AdminFn", {
+      entry: join(__dirname, "..", "lambda", "admin", "handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      timeout: Duration.seconds(10),
+      reservedConcurrentExecutions: props.adminReservedConcurrency ?? 2,
+      environment: { USER_POOL_ID: userPool.userPoolId, USER_POOL_CLIENT_ID: userPoolClient.userPoolClientId },
+    });
+    // The Lambda verifies the Cognito JWT itself, so the URL is not IAM-protected.
+    const adminUrl = adminFn.addFunctionUrl({
+      authType: lambda.FunctionUrlAuthType.NONE,
+      cors: {
+        allowedOrigins: [siteUrl, "http://localhost:3000"],
+        allowedHeaders: ["authorization", "content-type"],
+        allowedMethods: [lambda.HttpMethod.ALL],
+      },
+    });
+
+    new CfnOutput(this, "UserPoolClientId", { value: userPoolClient.userPoolClientId });
+    new CfnOutput(this, "CognitoDomain", { value: domain.baseUrl() });
+    new CfnOutput(this, "AdminApiUrl", { value: adminUrl.url });
 
     new budgets.CfnBudget(this, "MonthlyBudget", {
       budget: {
