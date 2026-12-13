@@ -33,6 +33,18 @@ export class PortalStack extends Stack {
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        // The export pre-renders only /tournaments; deeper tournament URLs (id + slug) are resolved client-side.
+        functionAssociations: [
+          {
+            eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+            function: new cloudfront.Function(this, "SpaRewrite", {
+              code: cloudfront.FunctionCode.fromInline(
+                "function handler(event){var r=event.request;if(r.uri==='/tournaments'||r.uri.indexOf('/tournaments/')===0){r.uri='/tournaments.html';}return r;}",
+              ),
+              runtime: cloudfront.FunctionRuntime.JS_2_0,
+            }),
+          },
+        ],
       },
       additionalBehaviors: {
         "/snapshots/*": {

@@ -18,6 +18,12 @@ describe("PortalStack (ADR 0001 constraints)", () => {
     });
   });
 
+  it("rewrites tournament URLs to the exported tournaments page", () => {
+    template.hasResourceProperties("AWS::CloudFront::Function", {
+      FunctionCode: Match.stringLikeRegexp("/tournaments\\.html"),
+    });
+  });
+
   it("serves both buckets through one CloudFront distribution with a friendly 404", () => {
     template.resourceCountIs("AWS::CloudFront::Distribution", 1);
     template.hasResourceProperties("AWS::CloudFront::Distribution", {
