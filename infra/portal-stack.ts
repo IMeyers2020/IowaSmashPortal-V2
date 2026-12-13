@@ -2,6 +2,8 @@ import { CfnOutput, CfnParameter, Duration, RemovalPolicy, SecretValue, Stack, t
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
+import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
@@ -151,6 +153,37 @@ export class PortalStack extends Stack {
         allowedMethods: [lambda.HttpMethod.ALL],
       },
     });
+
+    // Raw StartGG data: immutable versions, on-demand, default AWS-owned encryption (no customer KMS).
+    const rawTable = new dynamodb.Table(this, "RawTable", {
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    // The SecureString is created by hand (CDK cannot create one) and referenced by name only.
+    const tokenParamName = "/iowa-smash-portal/startgg-token";
+    const tokenParam = ssm.StringParameter.fromSecureStringParameterAttributes(this, "StartggToken", {
+      parameterName: tokenParamName,
+    });
+    // Invoked on demand (`aws lambda invoke`); no URL. Reserved concurrency 1 prevents overlapping runs.
+    const ingestFn = new nodejs.NodejsFunction(this, "IngestFn", {
+      entry: join(__dirname, "..", "src", "ingest", "handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      timeout: Duration.minutes(15),
+      memorySize: 512,
+      reservedConcurrentExecutions: 1,
+      environment: {
+        TOKEN_PARAM: tokenParamName,
+        RAW_TABLE: rawTable.tableName,
+        SNAPSHOT_BUCKET: snapshotBucket.bucketName,
+      },
+    });
+    rawTable.grantReadWriteData(ingestFn);
+    snapshotBucket.grantPut(ingestFn);
+    tokenParam.grantRead(ingestFn);
+    new CfnOutput(this, "IngestFunctionName", { value: ingestFn.functionName });
 
     new CfnOutput(this, "UserPoolClientId", { value: userPoolClient.userPoolClientId });
     new CfnOutput(this, "CognitoDomain", { value: domain.baseUrl() });
