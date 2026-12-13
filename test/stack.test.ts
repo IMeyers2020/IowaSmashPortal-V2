@@ -165,6 +165,15 @@ describe("PortalStack nightly sync (ticket 26)", () => {
     template.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "email", Endpoint: "owner@example.com" });
   });
 
+  it("counts SNAPSHOT_REBUILD_FAILED from both the rebuild and the sync Lambda log groups", () => {
+    const filters = Object.values(template.findResources("AWS::Logs::MetricFilter"));
+    const logGroups = filters.map((f) => JSON.stringify(f.Properties.LogGroupName));
+    expect(filters).toHaveLength(2);
+    expect(logGroups.some((g) => g.includes("RebuildFnLogRetention"))).toBe(true);
+    expect(logGroups.some((g) => g.includes("SyncFnLogRetention"))).toBe(true);
+    for (const f of filters) expect(f.Properties.FilterPattern).toContain("SNAPSHOT_REBUILD_FAILED");
+  });
+
   it("schedules a one-time token expiry reminder", () => {
     template.hasResourceProperties("AWS::Scheduler::Schedule", {
       ScheduleExpression: Match.stringLikeRegexp("^at\\("),

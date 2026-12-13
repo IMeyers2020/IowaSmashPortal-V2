@@ -15,3 +15,10 @@ export function latestCompletedWeekStart(unixSeconds: number): string {
   d.setUTCDate(d.getUTCDate() - 7);
   return d.toISOString().slice(0, 10);
 }
+
+const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+/** YYYY-MM-DD (Central) of a Unix-seconds instant. */
+export const centralDay = (unixSeconds: number): string => dayFmt.format(new Date(unixSeconds * 1000));
+
+/** A tournament is upcoming until its start day (Central) is over, so one happening today still counts. */
+export const isUpcoming = (startAt: number, now: number): boolean => centralDay(startAt) >= centralDay(now);

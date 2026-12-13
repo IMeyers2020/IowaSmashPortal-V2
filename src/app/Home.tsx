@@ -1,26 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { AuthNav } from "./AuthNav";
 import { GAME_LINKS } from "./SiteNav";
 import type { RankingsSnapshot, TournamentSummary, WeekSnapshot } from "../snapshots/build";
-import { dateFmt, tournamentHref, useSnapshot } from "../tournaments/TournamentsRoute";
+import { isUpcoming } from "../lib/week";
+import { dateFmt, tournamentHref, useSnapshot } from "../lib/snapshots";
 import { UpsetItem } from "../weekly/WeeklyRoute";
 
-export const MANIFEST_URL = "/snapshots/manifest.json";
 export const UPCOMING_COUNT = 5;
 export const TOP_PLAYERS_COUNT = 10;
 
-type Manifest = { schemaVersion: number; dataUpdatedAt: string };
 type WeekIndex = { latestCompleted: string };
-
-function formatUpdated(iso: string): string {
-  return new Date(iso).toLocaleString("en-US", {
-    timeZone: "America/Chicago",
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
 
 function LastWeek() {
   const index = useSnapshot<WeekIndex>("weeks/index.json");
@@ -62,7 +52,7 @@ function LastWeek() {
 function Upcoming({ now }: { now: number }) {
   const state = useSnapshot<{ tournaments: TournamentSummary[] }>("tournaments/index.json");
   const next = state.status === "ready"
-    ? state.data.tournaments.filter((t) => t.startAt > now).sort((a, b) => a.startAt - b.startAt).slice(0, UPCOMING_COUNT)
+    ? state.data.tournaments.filter((t) => isUpcoming(t.startAt, now)).sort((a, b) => a.startAt - b.startAt).slice(0, UPCOMING_COUNT)
     : [];
   return (
     <section aria-label="Upcoming tournaments" className="card">
@@ -111,7 +101,7 @@ function TopPlayers() {
 
 const GAME_BLURBS: Record<string, string> = {
   "/daily/": "Guess the Iowa player from clues, once a day.",
-  "/fantasy/": "Pick your bracket and test your read on the scene.",
+  "/fantasy/": "Make your Entry and test your read on the scene.",
 };
 
 function Games() {
@@ -128,19 +118,6 @@ function Games() {
 }
 
 export function Home({ now = Math.floor(Date.now() / 1000) }: { now?: number }) {
-  const [updated, setUpdated] = useState<string | null | undefined>(undefined);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(MANIFEST_URL)
-      .then((res) => (res.ok ? (res.json() as Promise<Manifest>) : Promise.reject(res.status)))
-      .then((m) => !cancelled && setUpdated(m.dataUpdatedAt))
-      .catch(() => !cancelled && setUpdated(null));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   return (
     <>
       <header>
@@ -149,20 +126,13 @@ export function Home({ now = Math.floor(Date.now() / 1000) }: { now?: number }) 
       <main>
         <h1>Iowa Smash Portal</h1>
         <p className="lede">Tournaments, regions, rankings and weekly stats for Iowa Smash Ultimate.</p>
-        <div className="dashboard">
+        <div className="home-grid">
           <LastWeek />
           <Upcoming now={now} />
           <TopPlayers />
           <Games />
         </div>
       </main>
-      <footer>
-        {updated === undefined
-          ? "Loading data time…"
-          : updated === null
-            ? "Data update time unavailable"
-            : `Data updated ${formatUpdated(updated)}`}
-      </footer>
     </>
   );
 }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { WeekSnapshot, WeekUpset } from "../snapshots/build";
 import { TOP_UPSETS } from "../snapshots/build";
-import { useSnapshot } from "../tournaments/TournamentsRoute";
+import { useSnapshot } from "../lib/snapshots";
 
 type WeekIndex = { weeks: string[]; currentWeek: string; latestCompleted: string };
 

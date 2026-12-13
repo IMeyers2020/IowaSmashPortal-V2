@@ -2,7 +2,7 @@
 
 import type { TournamentSummary } from "../snapshots/build";
 import { RankingsTable } from "../rankings/RankingsRoute";
-import { dateFmt, tournamentHref, useSnapshot } from "../tournaments/TournamentsRoute";
+import { dateFmt, tournamentHref, useSnapshot } from "../lib/snapshots";
 
 export const RECENT_COUNT = 10;
 type RegionList = { regions: { slug: string; name: string }[] };

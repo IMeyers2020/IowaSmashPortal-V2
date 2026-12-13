@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { DataUpdated } from "../src/app/DataUpdated";
 import { Home } from "../src/app/Home";
 import { SiteNav } from "../src/app/SiteNav";
 
@@ -34,20 +35,6 @@ const rankings = { schemaVersion: 1, scope: "statewide", period: "this-year", ye
 const full = { "manifest.json": manifest, "weeks/index.json": weekIndex, "weeks/2026-03-02.json": week, "tournaments/index.json": tournaments, "rankings/statewide/this-year.json": rankings };
 
 describe("Home page", () => {
-  it("shows the manifest's data-updated time in the footer", async () => {
-    stub(full);
-    render(<Home now={NOW} />);
-    const footer = await screen.findByRole("contentinfo");
-    expect(await within(footer).findByText(/Mar 14, 2026/)).toBeInTheDocument();
-    expect(footer).toHaveTextContent("Data updated");
-  });
-
-  it("says the data time is unavailable when the manifest cannot be loaded", async () => {
-    stub({});
-    render(<Home now={NOW} />);
-    expect(await screen.findByRole("contentinfo")).toHaveTextContent("Data update time unavailable");
-  });
-
   it("shows the latest Week's winners and biggest Upset", async () => {
     stub(full);
     render(<Home now={NOW} />);
@@ -68,6 +55,14 @@ describe("Home page", () => {
     expect(items[4]).toHaveTextContent("Event 106");
     expect(within(sec).queryByText("Event 1")).toBeNull();
     expect(within(sec).getByRole("link", { name: "Event 102" })).toHaveAttribute("href", "/tournaments/102/t102");
+  });
+
+  it("keeps a tournament that started earlier today (Central) in Upcoming", async () => {
+    stub({ ...full, "tournaments/index.json": { schemaVersion: 1, tournaments: [summary(7, NOW - 3600), summary(8, NOW - 2 * DAY)] } });
+    render(<Home now={NOW} />);
+    const sec = await screen.findByRole("region", { name: "Upcoming tournaments" });
+    expect(await within(sec).findByRole("link", { name: "Event 7" })).toBeInTheDocument();
+    expect(within(sec).queryByText("Event 8")).toBeNull();
   });
 
   it("shows the top 10 statewide players", async () => {
@@ -95,6 +90,23 @@ describe("Home page", () => {
     expect(await screen.findByText("No upcoming tournaments")).toBeInTheDocument();
     expect(await screen.findByText("No ranked players yet")).toBeInTheDocument();
   });
+});
+
+describe("Site footer", () => {
+  it("shows the manifest's data-updated time in the footer", async () => {
+    stub(full);
+    render(<DataUpdated />);
+    const footer = await screen.findByRole("contentinfo");
+    expect(await within(footer).findByText(/Mar 14, 2026/)).toBeInTheDocument();
+    expect(footer).toHaveTextContent("Data updated");
+  });
+
+  it("says the data time is unavailable when the manifest cannot be loaded", async () => {
+    stub({});
+    render(<DataUpdated />);
+    expect(await screen.findByRole("contentinfo")).toHaveTextContent("Data update time unavailable");
+  });
+
 });
 
 describe("Site navigation", () => {

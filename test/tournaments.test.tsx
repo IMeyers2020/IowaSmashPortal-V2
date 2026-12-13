@@ -38,6 +38,14 @@ describe("Tournaments list", () => {
     expect(screen.queryByText("Earlier This Week")).toBeNull();
   });
 
+  it("pins a tournament happening today (Central) as upcoming even if it already started", async () => {
+    const today = t(6, "Today Weekly", "2026-03-11T09:00:00-05:00", "2026-03-09");
+    stub({ "tournaments/index.json": { schemaVersion: 1, tournaments: [today, ...lastWeek] } });
+    render(<TournamentsRoute pathname="/tournaments" search="" now={NOW} />);
+    const upcomingSection = await screen.findByRole("region", { name: "Upcoming" });
+    expect(within(upcomingSection).getByText("Today Weekly")).toBeInTheDocument();
+  });
+
   it("links rows by StartGG id plus cosmetic slug", async () => {
     stub({ "tournaments/index.json": { schemaVersion: 1, tournaments: lastWeek } });
     render(<TournamentsRoute pathname="/tournaments" search="" now={NOW} />);
@@ -170,6 +178,16 @@ describe("Tournament page", () => {
       ["2", "Bob", "1", "-1"],
       ["3", "Cy", "—", "—"],
     ]);
+  });
+
+  it("shows the tournament's Region by name, not slug", async () => {
+    stub({
+      "tournaments/1.json": { ...snapshot, region: "central-iowa" },
+      "regions/index.json": { schemaVersion: 1, regions: [{ slug: "central-iowa", name: "Central Iowa" }] },
+    });
+    render(<TournamentsRoute pathname="/tournaments/1/ames-weekly-10" search="" now={NOW} />);
+    expect(await screen.findByText(/Central Iowa/)).toBeInTheDocument();
+    expect(screen.queryByText(/central-iowa/)).toBeNull();
   });
 
   it("ignores the cosmetic slug", async () => {

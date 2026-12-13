@@ -34,6 +34,16 @@ describe("Player page", () => {
     expect(screen.queryByText(/low sample/i)).toBeNull();
   });
 
+  it("shows the Region by name, not slug", async () => {
+    stub({
+      "players/501.json": player({ region: "central-iowa" }),
+      "regions/index.json": { schemaVersion: 1, regions: [{ slug: "central-iowa", name: "Central Iowa" }] },
+    });
+    render(<PlayersRoute pathname="/players/501/alice" />);
+    expect(await screen.findByText(/Region: Central Iowa/)).toBeInTheDocument();
+    expect(screen.queryByText(/central-iowa/)).toBeNull();
+  });
+
   it("notes a low sample under 10 sets and shows main/secondary when known", async () => {
     stub({ "players/501.json": player({ main: "Fox", secondary: "Falco", setsPlayed: 9 }) });
     render(<PlayersRoute pathname="/players/501/alice" />);

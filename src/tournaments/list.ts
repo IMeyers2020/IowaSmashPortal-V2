@@ -1,11 +1,9 @@
 import type { TournamentSummary } from "../snapshots/build";
-import { latestCompletedWeekStart } from "../lib/week";
+import { centralDay, isUpcoming, latestCompletedWeekStart } from "../lib/week";
 
 export const PAGE_SIZE = 25;
 export const MIN_DATE = "2023-01-01";
 
-const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" });
-const centralDay = (unix: number) => dayFmt.format(new Date(unix * 1000));
 const validDate = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) ? s : "");
 
 export interface ListView {
@@ -40,9 +38,9 @@ export function selectTournaments(all: TournamentSummary[], params: URLSearchPar
   };
   const filtered = !!(needle || region || from || to);
   const weekStart = filtered ? null : (params.get("week") ?? latestCompletedWeekStart(now));
-  const upcoming = all.filter((t) => t.startAt > now && matches(t)).sort((a, b) => a.startAt - b.startAt);
+  const upcoming = all.filter((t) => isUpcoming(t.startAt, now) && matches(t)).sort((a, b) => a.startAt - b.startAt);
   const past = all
-    .filter((t) => t.startAt <= now && matches(t) && (weekStart === null || t.weekStart === weekStart))
+    .filter((t) => !isUpcoming(t.startAt, now) && matches(t) && (weekStart === null || t.weekStart === weekStart))
     .sort((a, b) => b.startAt - a.startAt);
   const totalPages = Math.max(1, Math.ceil(past.length / PAGE_SIZE));
   const page = Math.min(Math.max(1, Math.floor(Number(params.get("page"))) || 1), totalPages);

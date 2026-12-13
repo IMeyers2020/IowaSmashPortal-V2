@@ -1,4 +1,5 @@
-import { runSync, MemorySyncState, HISTORY_START, INCREMENTAL_LOOKBACK } from "../../src/ingest/sync";
+import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { runSync, MemorySyncState, DynamoSyncState, HISTORY_START, INCREMENTAL_LOOKBACK } from "../../src/ingest/sync";
 import { MemoryRawStore } from "../../src/ingest/raw-store";
 import type { StartggClient } from "../../src/ingest/client";
 import * as fx from "../fixtures/startgg-recorded";
@@ -65,5 +66,49 @@ describe("runSync", () => {
     expect(first).toBeGreaterThan(0);
     await runSync({ ...b, client: makeClient(), now: NOW + 86400, shouldStop: () => false });
     expect(b.writes).toBe(first);
+  });
+});
+
+describe("DynamoSyncState hash storage", () => {
+  function fakeTable() {
+    const items = new Map<string, any>();
+    const puts: string[] = [];
+    const client = {
+      async send(cmd: any) {
+        if (cmd instanceof GetCommand) return { Item: items.get(cmd.input.Key!.pk) };
+        if (cmd instanceof PutCommand) {
+          items.set(cmd.input.Item!.pk, cmd.input.Item);
+          puts.push(cmd.input.Item!.pk);
+          return {};
+        }
+        throw new Error("unexpected command");
+      },
+    };
+    return { client, items, puts };
+  }
+  const manyHashes = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`tournaments/${i}.json`, `h${i}`.padEnd(64, "0")]));
+
+  it("round-trips hashes spread across several small items, never one big one", async () => {
+    const { client, items } = fakeTable();
+    const hashes = manyHashes(5000);
+    await new DynamoSyncState(client, "t").putHashes(hashes);
+    expect(await new DynamoSyncState(client, "t").getHashes()).toEqual(hashes);
+    expect(items.size).toBeGreaterThan(10);
+    const biggest = Math.max(...[...items.values()].map((i) => JSON.stringify(i).length));
+    expect(biggest).toBeLessThan(JSON.stringify(hashes).length / 10);
+  });
+
+  it("rewrites only the shards whose hashes changed, so unchanged Snapshots stay skipped", async () => {
+    const { client, puts } = fakeTable();
+    const state = new DynamoSyncState(client, "t");
+    const hashes = manyHashes(500);
+    await state.putHashes(hashes);
+    const loaded = await state.getHashes();
+    puts.length = 0;
+    await state.putHashes({ ...loaded, "tournaments/7.json": "changed" });
+    expect(puts).toHaveLength(1);
+    puts.length = 0;
+    await state.putHashes(await state.getHashes());
+    expect(puts).toHaveLength(0);
   });
 });

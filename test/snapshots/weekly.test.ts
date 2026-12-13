@@ -30,6 +30,16 @@ describe("weekly snapshots", () => {
     expect(parse(files, "weeks/2026-02-23.json")).toMatchObject({ inProgress: false, tournaments: [], winners: [], upsets: [] });
   });
 
+  it("lists only qualifying (8+ entrant) tournaments in a Week, so a small-only Week reads as empty", () => {
+    const files = buildSnapshots([
+      tour(1, "2026-03-04T19:00:00-06:00", [event(4)]),
+      tour(2, "2026-03-05T19:00:00-06:00", [event(7), event(9, { id: 2 })]),
+    ], opts);
+    expect(parse(files, "weeks/2026-03-02.json").tournaments.map((t: { id: number }) => t.id)).toEqual([2]);
+    const small = buildSnapshots([tour(1, "2026-03-04T19:00:00-06:00", [event(4)])], opts);
+    expect(parse(small, "weeks/2026-03-02.json").tournaments).toEqual([]);
+  });
+
   it("gives winners only for final 8+ entrant events in completed Weeks", () => {
     const files = buildSnapshots([
       tour(1, "2026-03-04T19:00:00-06:00", [event(8), event(7, { id: 2 })]),

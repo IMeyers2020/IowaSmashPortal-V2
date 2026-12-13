@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { dateFmt, useRegionName } from "../lib/snapshots";
 import type { PlayerSnapshot } from "../snapshots/build";
 
 const LOW_SAMPLE_SETS = 10;
-const dateFmt = (unix: number) =>
-  new Date(unix * 1000).toLocaleDateString("en-US", { timeZone: "America/Chicago", dateStyle: "medium" });
 
 type State = { status: "loading" } | { status: "missing" } | { status: "ready"; data: PlayerSnapshot };
 
@@ -38,6 +37,7 @@ function NotFoundPlayer() {
 
 function PlayerPage({ id }: { id: number }) {
   const state = usePlayer(id);
+  const regionName = useRegionName();
   if (state.status === "loading") return <p>Loading player…</p>;
   if (state.status === "missing") return <NotFoundPlayer />;
   const p = state.data;
@@ -46,7 +46,7 @@ function PlayerPage({ id }: { id: number }) {
     <>
       <h1>{p.gamerTag}</h1>
       <p>
-        {p.region ? `Region: ${p.region}` : "No Region"}
+        {p.region ? `Region: ${regionName(p.region)}` : "No Region"}
         {characters ? ` · ${characters}` : ""}
       </p>
       <p>

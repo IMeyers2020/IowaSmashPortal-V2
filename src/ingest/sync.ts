@@ -41,8 +41,18 @@ interface DocClient {
   send(command: unknown): Promise<any>;
 }
 
-/** Two small items (`checkpoint`, `hashes`) in a dedicated table, separate from the raw store. */
+/** Hashes are spread over this many items (by path hash) so no single DynamoDB item nears the 400KB limit. */
+const HASH_SHARDS = 256;
+const sortKeys = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+const shardOf = (path: string) => createHash("sha1").update(path).digest("hex").slice(0, 2);
+
+/**
+ * A `checkpoint` item plus the Snapshot hashes sharded across `hashes#xx` items, in a dedicated table
+ * separate from the raw store. Only shards whose content changed are rewritten.
+ */
 export class DynamoSyncState implements SyncState {
+  /** Serialised shard contents as last read or written, to skip rewriting unchanged shards. */
+  private persisted = new Map<string, string>();
   constructor(private readonly client: DocClient, private readonly table: string) {}
   private async get(pk: string) {
     return (await this.client.send(new GetCommand({ TableName: this.table, Key: { pk } }))).Item?.value;
@@ -52,8 +62,36 @@ export class DynamoSyncState implements SyncState {
   }
   getCheckpoint(): Promise<Checkpoint | undefined> { return this.get("checkpoint"); }
   async putCheckpoint(cp: Checkpoint) { await this.put("checkpoint", cp); }
-  async getHashes(): Promise<Record<string, string>> { return (await this.get("hashes")) ?? {}; }
-  async putHashes(h: Record<string, string>) { await this.put("hashes", h); }
+  async getHashes(): Promise<Record<string, string>> {
+    const ids = Array.from({ length: HASH_SHARDS }, (_, i) => i.toString(16).padStart(2, "0"));
+    const [legacy, ...shards] = await Promise.all([this.get("hashes"), ...ids.map((id) => this.get(`hashes#${id}`))]);
+    // `legacy` is the pre-sharding single item; sharded values win, so it only seeds the first sharded run.
+    const all: Record<string, string> = { ...(legacy ?? {}) };
+    this.persisted = new Map();
+    shards.forEach((shard, i) => {
+      if (shard) {
+        Object.assign(all, shard);
+        this.persisted.set(ids[i], JSON.stringify(sortKeys(shard)));
+      }
+    });
+    return all;
+  }
+  async putHashes(h: Record<string, string>) {
+    const byShard = new Map<string, Record<string, string>>();
+    for (const [path, hash] of Object.entries(h)) {
+      const id = shardOf(path);
+      byShard.set(id, { ...(byShard.get(id) ?? {}), [path]: hash });
+    }
+    await Promise.all(
+      [...byShard].map(async ([id, shard]) => {
+        const sorted = sortKeys(shard);
+        const json = JSON.stringify(sorted);
+        if (this.persisted.get(id) === json) return;
+        await this.put(`hashes#${id}`, sorted);
+        this.persisted.set(id, json);
+      }),
+    );
+  }
 }
 
 export interface RunSyncOptions {

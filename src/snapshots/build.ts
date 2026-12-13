@@ -81,6 +81,7 @@ export interface WeekSnapshot {
   schemaVersion: number;
   weekStart: string;
   inProgress: boolean;
+  /** Qualifying tournaments only (at least one event with MIN_WEEKLY_ENTRANTS+ entrants). */
   tournaments: Array<{ id: number; slug: string; name: string; region: string | null; startAt: number }>;
   /** Empty while the Week is in progress. */
   winners: WeekWinner[];
@@ -211,7 +212,9 @@ function addRankings(files: Record<string, string>, raws: RawTournament[], opts:
   const thisYear = +new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric" }).format(new Date(opts.generatedAt));
   const resolver = opts.resolver ?? configRegionResolver(REGIONS);
   // Stamp with the newest data covered, not the build time, so unchanged rankings keep an identical hash.
-  const latest = Math.max(0, ...raws.filter((t) => t.addrState === "IA").map((t) => t.startAt));
+  // Tournaments that have not started yet are ignored so the stamp is never in the future.
+  const builtAt = Math.floor(new Date(opts.generatedAt).getTime() / 1000);
+  const latest = Math.max(0, ...raws.filter((t) => t.addrState === "IA" && t.startAt <= builtAt).map((t) => t.startAt));
   const asOf = latest ? new Date(latest * 1000).toISOString() : opts.generatedAt;
   const periods: Record<RankingPeriod, { year: number | null; setYears?: { from: number; to: number } }> = {
     "this-year": { year: thisYear, setYears: { from: thisYear, to: thisYear } },
@@ -282,7 +285,7 @@ function buildWeeks(iowa: RawTournament[], summaries: TournamentSummary[], gener
       schemaVersion: SCHEMA_VERSION,
       weekStart,
       inProgress,
-      tournaments: ts.map((t) => ({ id: t.id, slug: summaryById.get(t.id)!.slug, name: t.name, region: summaryById.get(t.id)!.region, startAt: t.startAt })),
+      tournaments: ts.filter((t) => t.events.some((e) => e.numEntrants >= MIN_WEEKLY_ENTRANTS)).map((t) => ({ id: t.id, slug: summaryById.get(t.id)!.slug, name: t.name, region: summaryById.get(t.id)!.region, startAt: t.startAt })),
       winners,
       upsets: ranked.filter((u) => kept.has(u)),
     };
