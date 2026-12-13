@@ -24,9 +24,15 @@ describe("PortalStack (ADR 0001 constraints)", () => {
     });
   });
 
+<<<<<<< HEAD
   it("rewrites Region URLs to the exported regions page", () => {
     template.hasResourceProperties("AWS::CloudFront::Function", {
       FunctionCode: Match.stringLikeRegexp("/regions\\.html"),
+=======
+  it("rewrites player URLs to the exported players page", () => {
+    template.hasResourceProperties("AWS::CloudFront::Function", {
+      FunctionCode: Match.stringLikeRegexp("/players\\.html"),
+>>>>>>> ticket-28
     });
   });
 

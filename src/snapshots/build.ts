@@ -2,6 +2,7 @@ import type { RawEvent, RawTournament } from "../ingest/raw";
 import { weekStartOf } from "../lib/week";
 import { REGIONS } from "../regions/config";
 import { deriveRegion } from "../regions/derive";
+import { computePlayers, NO_REGIONS, type PlayerStats, type RegionResolver } from "../stats/players";
 
 export const SCHEMA_VERSION = 1;
 
@@ -12,7 +13,30 @@ export interface StandingRow {
   seed: number | null;
   /** Seed minus placement; positive means the player finished better than seeded. */
   delta: number | null;
+  /** True when this attendee has a Player page (an Iowa Player); otherwise show without a link. */
+  iowaPlayer: boolean;
 }
+export interface PlayerIndexEntry {
+  id: number;
+  slug: string;
+  gamerTag: string;
+  region: string | null;
+}
+export interface PlayerSnapshot extends PlayerIndexEntry {
+  main: string | null;
+  secondary: string | null;
+  startggUrl: string;
+  setsWon: number;
+  setsPlayed: number;
+  winRate: number | null;
+  tournaments: number;
+  bestPlacement: number;
+  firstYear: number;
+  history: Array<{ tournamentId: number; tournamentSlug: string; tournamentName: string; startAt: number; placement: number; seed: number | null }>;
+}
+export const playerSlug = (tag: string) =>
+  tag.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "player";
+
 export interface TournamentSummary {
   id: number;
   slug: string;
@@ -37,10 +61,13 @@ function primaryEvent(t: RawTournament): RawEvent | undefined {
 }
 
 /** Pure: raw StartGG data in, Snapshot files (path -> JSON text) out. */
-export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: string }): Record<string, string> {
+export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: string; resolver?: RegionResolver }): Record<string, string> {
   const files: Record<string, string> = {};
   const iowa = raws.filter((t) => t.addrState === "IA").sort((a, b) => b.startAt - a.startAt || b.id - a.id);
   const summaries: TournamentSummary[] = [];
+  const players = computePlayers(raws, { resolver: opts.resolver ?? NO_REGIONS });
+  const iowaIds = new Set(players.map((p) => p.id));
+  const tournamentById = new Map(iowa.map((t) => [t.id, t]));
 
   for (const t of iowa) {
     const event = primaryEvent(t);
@@ -71,12 +98,18 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
           gamerTag: s.gamerTag,
           seed: s.seed,
           delta: s.seed == null ? null : s.seed - s.placement,
+          iowaPlayer: s.playerId != null && iowaIds.has(s.playerId),
         }))
         .sort((a, b) => a.placement - b.placement),
     };
     files[`tournaments/${t.id}.json`] = JSON.stringify(snapshot);
   }
 
+  for (const p of players) files[`players/${p.id}.json`] = JSON.stringify(playerSnapshot(p, tournamentById));
+  const playerIndex: PlayerIndexEntry[] = players
+    .map((p) => ({ id: p.id, slug: playerSlug(p.gamerTag), gamerTag: p.gamerTag, region: p.region }))
+    .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag) || a.id - b.id);
+  files["players/index.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, players: playerIndex });
   files["tournaments/index.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, tournaments: summaries });
   files["regions/index.json"] = JSON.stringify({
     schemaVersion: SCHEMA_VERSION,
@@ -84,4 +117,27 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
   });
   files["manifest.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, dataUpdatedAt: opts.generatedAt });
   return files;
+}
+
+/** Override merge point: Main/Secondary/Region Overrides are applied here once they exist (they default to StartGG's answer). */
+function playerSnapshot(p: PlayerStats, tournaments: Map<number, RawTournament>): PlayerSnapshot {
+  return {
+    id: p.id,
+    slug: playerSlug(p.gamerTag),
+    gamerTag: p.gamerTag,
+    region: p.region,
+    main: null,
+    secondary: null,
+    startggUrl: `https://www.start.gg/user/${p.id}`,
+    setsWon: p.setsWon,
+    setsPlayed: p.setsPlayed,
+    winRate: p.winRate,
+    tournaments: p.tournaments,
+    bestPlacement: p.bestPlacement,
+    firstYear: p.firstYear,
+    history: p.history.map((h) => {
+      const t = tournaments.get(h.tournamentId)!;
+      return { tournamentId: h.tournamentId, tournamentSlug: cosmeticSlug(t.slug), tournamentName: t.name, startAt: h.startAt, placement: h.placement, seed: h.seed };
+    }),
+  };
 }

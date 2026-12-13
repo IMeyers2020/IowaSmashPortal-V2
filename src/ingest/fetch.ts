@@ -16,7 +16,7 @@ const TOURNAMENTS_QUERY = `query IowaTournaments($page: Int!, $perPage: Int!, $s
 const STANDINGS_QUERY = `query EventStandings($eventId: ID!, $page: Int!, $perPage: Int!) {
   event(id: $eventId) { standings(query: { page: $page, perPage: $perPage }) {
     pageInfo { totalPages }
-    nodes { placement entrant { id name initialSeedNum participants { player { id gamerTag } } } } } }
+    nodes { placement entrant { id name initialSeedNum participants { player { id gamerTag user { location { state city } } } } } } } }
 }`;
 const SETS_QUERY = `query EventSets($eventId: ID!, $page: Int!, $perPage: Int!) {
   event(id: $eventId) { sets(page: $page, perPage: $perPage, sortType: STANDARD) {
@@ -47,6 +47,9 @@ function toStanding(n: any): RawStanding {
     playerId: n.entrant.participants?.[0]?.player?.id ?? null,
     gamerTag: n.entrant.participants?.[0]?.player?.gamerTag ?? n.entrant.name,
     seed: n.entrant.initialSeedNum ?? null,
+    location: n.entrant.participants?.[0]?.player?.user?.location
+      ? { state: n.entrant.participants[0].player.user.location.state ?? null, city: n.entrant.participants[0].player.user.location.city ?? null }
+      : null,
   };
 }
 
