@@ -1,8 +1,9 @@
 import type { RawEvent, RawTournament } from "../ingest/raw";
-import { weekStartOf } from "../lib/week";
+import { latestCompletedWeekStart, weekStartOf } from "../lib/week";
 import { REGIONS } from "../regions/config";
 import { configRegionResolver, deriveRegion } from "../regions/derive";
 import { rankPlayers } from "../stats/rankings";
+import { eventUpsets, isEventFinal, rankUpsets, type Upset } from "../stats/upsets";
 import { computePlayers, type PlayerStats, type RegionResolver } from "../stats/players";
 
 export const SCHEMA_VERSION = 1;
@@ -53,7 +54,41 @@ export interface TournamentSnapshot extends Omit<TournamentSummary, "weekStart" 
   venue: string | null;
   startggUrl: string;
   standings: StandingRow[];
+  /** Top 5 Upsets of the tournament (any event size). */
+  upsets: TournamentUpset[];
 }
+export interface TournamentUpset extends Upset {
+  eventName: string;
+}
+export interface WeekUpset extends TournamentUpset {
+  tournamentId: number;
+  tournamentSlug: string;
+  tournamentName: string;
+  region: string | null;
+}
+export interface WeekWinner {
+  tournamentId: number;
+  tournamentSlug: string;
+  tournamentName: string;
+  region: string | null;
+  eventName: string;
+  entrants: number;
+  playerId: number | null;
+  gamerTag: string;
+}
+export interface WeekSnapshot {
+  schemaVersion: number;
+  weekStart: string;
+  inProgress: boolean;
+  tournaments: Array<{ id: number; slug: string; name: string; region: string | null; startAt: number }>;
+  /** Empty while the Week is in progress. */
+  winners: WeekWinner[];
+  /** Ranked; per Region (and statewide) only the top 5 are kept so the client can filter by Region and still show 5. */
+  upsets: WeekUpset[];
+}
+
+export const MIN_WEEKLY_ENTRANTS = 8;
+export const TOP_UPSETS = 5;
 
 const cosmeticSlug = (slug: string) => slug.replace(/^tournament\//, "");
 
@@ -92,6 +127,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
       region,
       venue: t.venueName,
       startggUrl: `https://www.start.gg/${t.slug}`,
+      upsets: rankUpsets(t.events.flatMap((e) => eventUpsets(e).map((u) => ({ ...u, eventName: e.name })))).slice(0, TOP_UPSETS),
       standings: (event?.standings ?? [])
         .map((s) => ({
           placement: s.placement,
@@ -117,6 +153,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
     regions: REGIONS.map((r) => ({ slug: r.slug, name: r.name })),
   });
   addRankings(files, raws, opts);
+  Object.assign(files, buildWeeks(iowa, summaries, opts.generatedAt));
   files["manifest.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, dataUpdatedAt: opts.generatedAt });
   return files;
 }
@@ -181,4 +218,64 @@ function addRankings(files: Record<string, string>, raws: RawTournament[], opts:
       files[`rankings/${scope}/${period}.json`] = JSON.stringify(snap);
     }
   }
+}
+
+function buildWeeks(iowa: RawTournament[], summaries: TournamentSummary[], generatedAt: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  if (iowa.length === 0) return files;
+  const now = Math.floor(new Date(generatedAt).getTime() / 1000);
+  const currentWeek = weekStartOf(now);
+  const summaryById = new Map(summaries.map((s) => [s.id, s]));
+  const byWeek = new Map<string, RawTournament[]>();
+  for (const t of iowa) {
+    const w = weekStartOf(t.startAt);
+    if (w > currentWeek) continue; // upcoming tournaments are not in Weekly Stats yet
+    byWeek.set(w, [...(byWeek.get(w) ?? []), t]);
+  }
+  if (byWeek.size === 0) return files;
+  const weeks: string[] = [];
+  for (let w = [...byWeek.keys()].sort()[0]; w <= currentWeek; ) {
+    weeks.push(w);
+    const d = new Date(w + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + 7);
+    w = d.toISOString().slice(0, 10);
+  }
+  for (const weekStart of weeks) {
+    const inProgress = weekStart === currentWeek;
+    const ts = (byWeek.get(weekStart) ?? []).sort((a, b) => a.startAt - b.startAt || a.id - b.id);
+    const winners: WeekWinner[] = [];
+    const upsets: WeekUpset[] = [];
+    for (const t of ts) {
+      const sum = summaryById.get(t.id)!;
+      const ctx = { tournamentId: t.id, tournamentSlug: sum.slug, tournamentName: t.name, region: sum.region };
+      for (const e of t.events) {
+        if (e.numEntrants < MIN_WEEKLY_ENTRANTS) continue;
+        for (const u of eventUpsets(e)) upsets.push({ ...u, ...ctx, eventName: e.name });
+        const first = e.standings.find((s) => s.placement === 1);
+        if (!inProgress && first && isEventFinal(e)) {
+          winners.push({ ...ctx, eventName: e.name, entrants: e.numEntrants, playerId: first.playerId, gamerTag: first.gamerTag });
+        }
+      }
+    }
+    const ranked = rankUpsets(upsets);
+    const kept = new Set<WeekUpset>(ranked.slice(0, TOP_UPSETS));
+    const perRegion = new Map<string, number>();
+    for (const u of ranked) {
+      if (!u.region) continue;
+      const n = perRegion.get(u.region) ?? 0;
+      if (n < TOP_UPSETS) kept.add(u);
+      perRegion.set(u.region, n + 1);
+    }
+    const snapshot: WeekSnapshot = {
+      schemaVersion: SCHEMA_VERSION,
+      weekStart,
+      inProgress,
+      tournaments: ts.map((t) => ({ id: t.id, slug: summaryById.get(t.id)!.slug, name: t.name, region: summaryById.get(t.id)!.region, startAt: t.startAt })),
+      winners,
+      upsets: ranked.filter((u) => kept.has(u)),
+    };
+    files[`weeks/${weekStart}.json`] = JSON.stringify(snapshot);
+  }
+  files["weeks/index.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, weeks, currentWeek, latestCompleted: latestCompletedWeekStart(now) });
+  return files;
 }

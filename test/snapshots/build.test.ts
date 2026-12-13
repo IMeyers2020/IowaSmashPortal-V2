@@ -28,7 +28,7 @@ const opts = { generatedAt: "2026-03-10T10:00:00.000Z" };
 describe("buildSnapshots", () => {
   it("writes a manifest, a tournaments index and one file per tournament", () => {
     const files = buildSnapshots([raw()], opts);
-    expect(Object.keys(files).filter((k) => !k.startsWith("rankings/")).sort()).toEqual(["manifest.json", "players/index.json", "regions/index.json", "tournaments/100.json", "tournaments/index.json"]);
+    expect(Object.keys(files).filter((k) => !k.startsWith("rankings/")).sort()).toEqual(["manifest.json", "players/index.json", "regions/index.json", "tournaments/100.json", "tournaments/index.json", "weeks/2026-03-02.json", "weeks/2026-03-09.json", "weeks/index.json"]);
     expect(parse(files, "manifest.json")).toMatchObject({ dataUpdatedAt: "2026-03-10T10:00:00.000Z" });
     expect(parse(files, "tournaments/index.json").tournaments[0]).toMatchObject({
       id: 100, slug: "ames-weekly-12", name: "Ames Weekly 12", entrants: 3,

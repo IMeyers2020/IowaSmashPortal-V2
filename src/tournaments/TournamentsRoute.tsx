@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { playerSlug, type TournamentSnapshot, type TournamentSummary } from "../snapshots/build";
 import { MIN_DATE, selectTournaments } from "./list";
 import { RegionsNav } from "../regions/RegionsRoute";
+import { UpsetItem } from "../weekly/WeeklyRoute";
 
 const SNAPSHOTS = "/snapshots/";
 
@@ -178,6 +179,10 @@ function TournamentPage({ id }: { id: number }) {
           ))}
         </tbody>
       </table>
+      <section aria-labelledby="t-upsets-h">
+        <h2 id="t-upsets-h">Upsets</h2>
+        {(t.upsets ?? []).length === 0 ? <p>No upsets</p> : <ol>{t.upsets.map((u) => <UpsetItem key={u.setId} u={u} showTournament={false} />)}</ol>}
+      </section>
     </>
   );
 }
