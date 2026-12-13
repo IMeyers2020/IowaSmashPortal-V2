@@ -65,19 +65,27 @@ function toSet(n: any): RawSet {
   };
 }
 
-export async function fetchIowaTournaments(
+export interface TournamentPage {
+  tournaments: RawTournament[];
+  totalPages: number;
+}
+
+/** One page of Iowa tournaments, with standings and sets for events that have started. */
+export async function fetchTournamentPage(
   client: StartggClient,
-  opts: { afterDate: number; now: number },
-): Promise<RawTournament[]> {
-  const nodes = await pages<any>(
-    client,
-    TOURNAMENTS_QUERY,
-    { state: "IA", videogameId: ULTIMATE_VIDEOGAME_ID, afterDate: opts.afterDate },
-    TOURNAMENT_PER_PAGE,
-    (d) => d.tournaments,
-  );
+  opts: { afterDate: number; now: number; page: number; perPage?: number },
+): Promise<TournamentPage> {
+  const conn = (
+    await client.query<any>(TOURNAMENTS_QUERY, {
+      state: "IA",
+      videogameId: ULTIMATE_VIDEOGAME_ID,
+      afterDate: opts.afterDate,
+      page: opts.page,
+      perPage: opts.perPage ?? TOURNAMENT_PER_PAGE,
+    })
+  ).tournaments;
   const out: RawTournament[] = [];
-  for (const n of nodes) {
+  for (const n of conn.nodes as any[]) {
     const started = n.startAt <= opts.now;
     const events: RawEvent[] = [];
     for (const e of n.events ?? []) {
@@ -100,5 +108,18 @@ export async function fetchIowaTournaments(
       events,
     });
   }
-  return out;
+  return { tournaments: out, totalPages: conn.pageInfo.totalPages };
+}
+
+export async function fetchIowaTournaments(
+  client: StartggClient,
+  opts: { afterDate: number; now: number },
+): Promise<RawTournament[]> {
+  const all: RawTournament[] = [];
+  for (let page = 1, total = 1; page <= total; page++) {
+    const res = await fetchTournamentPage(client, { ...opts, page });
+    total = res.totalPages;
+    all.push(...res.tournaments);
+  }
+  return all;
 }

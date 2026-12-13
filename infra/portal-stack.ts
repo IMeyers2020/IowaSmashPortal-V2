@@ -4,6 +4,15 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as scheduler from "aws-cdk-lib/aws-scheduler";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subs from "aws-cdk-lib/aws-sns-subscriptions";
 import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
@@ -22,6 +31,8 @@ export interface PortalStackProps extends StackProps {
   cognitoDomainPrefix?: string;
   /** Hard throttle on the admin write endpoint (ADR 0001). */
   adminReservedConcurrency?: number;
+  /** When to remind the owner to rotate the StartGG token (it expires after 1 year). UTC, no zone suffix. */
+  tokenReminderAt?: string;
 }
 
 export class PortalStack extends Stack {
@@ -183,6 +194,88 @@ export class PortalStack extends Stack {
     rawTable.grantReadWriteData(ingestFn);
     snapshotBucket.grantPut(ingestFn);
     tokenParam.grantRead(ingestFn);
+
+    // Nightly sync: checkpointed backfill, then incremental. State lives apart from the raw store.
+    const stateTable = new dynamodb.Table(this, "SyncStateTable", {
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const syncFn = new nodejs.NodejsFunction(this, "SyncFn", {
+      entry: join(__dirname, "..", "src", "ingest", "sync-handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      timeout: Duration.minutes(15),
+      memorySize: 512,
+      reservedConcurrentExecutions: 1,
+      logRetention: logs.RetentionDays.ONE_MONTH,
+      environment: {
+        TOKEN_PARAM: tokenParamName,
+        RAW_TABLE: rawTable.tableName,
+        STATE_TABLE: stateTable.tableName,
+        SNAPSHOT_BUCKET: snapshotBucket.bucketName,
+      },
+    });
+    rawTable.grantReadWriteData(syncFn);
+    stateTable.grantReadWriteData(syncFn);
+    snapshotBucket.grantPut(syncFn);
+    tokenParam.grantRead(syncFn);
+    // 10:00 UTC is 4am CST / 5am CDT.
+    new events.Rule(this, "NightlySync", {
+      schedule: events.Schedule.cron({ minute: "0", hour: "10" }),
+      targets: [new targets.LambdaFunction(syncFn, { retryAttempts: 0 })],
+    });
+
+    const alertTopic = new sns.Topic(this, "AlertTopic");
+    alertTopic.addSubscription(new subs.EmailSubscription(props.budgetEmail));
+    const alarmAction = new cwActions.SnsAction(alertTopic);
+    const syncFailed = new cloudwatch.Alarm(this, "SyncFailedAlarm", {
+      metric: syncFn.metricErrors({ period: Duration.days(1), statistic: "Sum" }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    syncFailed.addAlarmAction(alarmAction);
+    const rebuildFilter = new logs.MetricFilter(this, "RebuildFailedFilter", {
+      logGroup: syncFn.logGroup,
+      filterPattern: logs.FilterPattern.literal('"SNAPSHOT_REBUILD_FAILED"'),
+      metricNamespace: "IowaSmashPortal",
+      metricName: "SnapshotRebuildFailed",
+      metricValue: "1",
+    });
+    new cloudwatch.Alarm(this, "RebuildFailedAlarm", {
+      metric: rebuildFilter.metric({ period: Duration.days(1), statistic: "Sum" }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    }).addAlarmAction(alarmAction);
+    // Storage guard: the daily S3 size metric for the Snapshot bucket (~1 GiB is far above expected use).
+    new cloudwatch.Alarm(this, "StorageAlarm", {
+      metric: new cloudwatch.Metric({
+        namespace: "AWS/S3",
+        metricName: "BucketSizeBytes",
+        dimensionsMap: { BucketName: snapshotBucket.bucketName, StorageType: "StandardStorage" },
+        period: Duration.days(1),
+        statistic: "Maximum",
+      }),
+      threshold: 1024 ** 3,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    }).addAlarmAction(alarmAction);
+
+    // One-time reminder before the StartGG token's 1-year expiry.
+    const reminderRole = new iam.Role(this, "TokenReminderRole", { assumedBy: new iam.ServicePrincipal("scheduler.amazonaws.com") });
+    alertTopic.grantPublish(reminderRole);
+    new scheduler.CfnSchedule(this, "TokenExpiryReminder", {
+      flexibleTimeWindow: { mode: "OFF" },
+      scheduleExpression: `at(${props.tokenReminderAt ?? "2027-11-15T15:00:00"})`,
+      target: {
+        arn: alertTopic.topicArn,
+        roleArn: reminderRole.roleArn,
+        input: `StartGG token expires soon: rotate the token in SSM parameter ${tokenParamName} before it expires.`,
+      },
+    });
+
     new CfnOutput(this, "IngestFunctionName", { value: ingestFn.functionName });
 
     new CfnOutput(this, "UserPoolClientId", { value: userPoolClient.userPoolClientId });

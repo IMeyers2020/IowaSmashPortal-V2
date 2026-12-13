@@ -121,3 +121,29 @@ describe("PortalStack (ADR 0001 constraints)", () => {
     });
   });
 });
+
+describe("PortalStack nightly sync (ticket 26)", () => {
+  const template = synth();
+
+  it("runs the sync Lambda from a daily EventBridge schedule at about 4am Central", () => {
+    template.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: "cron(0 10 * * ? *)" });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Environment: { Variables: Match.objectLike({ STATE_TABLE: Match.anyValue(), RAW_TABLE: Match.anyValue() }) },
+      Timeout: 900,
+    });
+  });
+
+  it("alarms on sync failure, rebuild failure and storage, notifying SNS", () => {
+    template.resourceCountIs("AWS::CloudWatch::Alarm", 3);
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "Errors", Namespace: "AWS/Lambda" });
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "SnapshotRebuildFailed" });
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "BucketSizeBytes", Namespace: "AWS/S3" });
+    template.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "email", Endpoint: "owner@example.com" });
+  });
+
+  it("schedules a one-time token expiry reminder", () => {
+    template.hasResourceProperties("AWS::Scheduler::Schedule", {
+      ScheduleExpression: Match.stringLikeRegexp("^at\\("),
+    });
+  });
+});
