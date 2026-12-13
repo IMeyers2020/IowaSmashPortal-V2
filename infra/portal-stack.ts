@@ -282,13 +282,21 @@ export class PortalStack extends Stack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     syncFailed.addAlarmAction(alarmAction);
-    const rebuildFilter = new logs.MetricFilter(this, "RebuildFailedFilter", {
-      logGroup: syncFn.logGroup,
-      filterPattern: logs.FilterPattern.literal('"SNAPSHOT_REBUILD_FAILED"'),
-      metricNamespace: "IowaSmashPortal",
-      metricName: "SnapshotRebuildFailed",
-      metricValue: "1",
-    });
+    // SNAPSHOT_REBUILD_FAILED is logged by RebuildFn (Override saves) and SyncFn (nightly); both feed one metric.
+    const rebuildFilters = [
+      { id: "RebuildFailedFilter", logGroup: rebuildFn.logGroup },
+      { id: "SyncRebuildFailedFilter", logGroup: syncFn.logGroup },
+    ].map(
+      ({ id, logGroup }) =>
+        new logs.MetricFilter(this, id, {
+          logGroup,
+          filterPattern: logs.FilterPattern.literal('"SNAPSHOT_REBUILD_FAILED"'),
+          metricNamespace: "IowaSmashPortal",
+          metricName: "SnapshotRebuildFailed",
+          metricValue: "1",
+        }),
+    );
+    const rebuildFilter = rebuildFilters[0];
     new cloudwatch.Alarm(this, "RebuildFailedAlarm", {
       metric: rebuildFilter.metric({ period: Duration.days(1), statistic: "Sum" }),
       threshold: 1,
