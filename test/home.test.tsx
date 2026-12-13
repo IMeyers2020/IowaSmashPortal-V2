@@ -70,6 +70,14 @@ describe("Home page", () => {
     expect(within(sec).getByRole("link", { name: "Event 102" })).toHaveAttribute("href", "/tournaments/102/t102");
   });
 
+  it("keeps a tournament that started earlier today (Central) in Upcoming", async () => {
+    stub({ ...full, "tournaments/index.json": { schemaVersion: 1, tournaments: [summary(7, NOW - 3600), summary(8, NOW - 2 * DAY)] } });
+    render(<Home now={NOW} />);
+    const sec = await screen.findByRole("region", { name: "Upcoming tournaments" });
+    expect(await within(sec).findByRole("link", { name: "Event 7" })).toBeInTheDocument();
+    expect(within(sec).queryByText("Event 8")).toBeNull();
+  });
+
   it("shows the top 10 statewide players", async () => {
     stub(full);
     render(<Home now={NOW} />);

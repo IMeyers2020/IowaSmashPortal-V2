@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AuthNav } from "./AuthNav";
 import { GAME_LINKS } from "./SiteNav";
 import type { RankingsSnapshot, TournamentSummary, WeekSnapshot } from "../snapshots/build";
+import { isUpcoming } from "../lib/week";
 import { dateFmt, tournamentHref, useSnapshot } from "../lib/snapshots";
 import { UpsetItem } from "../weekly/WeeklyRoute";
 
@@ -62,7 +63,7 @@ function LastWeek() {
 function Upcoming({ now }: { now: number }) {
   const state = useSnapshot<{ tournaments: TournamentSummary[] }>("tournaments/index.json");
   const next = state.status === "ready"
-    ? state.data.tournaments.filter((t) => t.startAt > now).sort((a, b) => a.startAt - b.startAt).slice(0, UPCOMING_COUNT)
+    ? state.data.tournaments.filter((t) => isUpcoming(t.startAt, now)).sort((a, b) => a.startAt - b.startAt).slice(0, UPCOMING_COUNT)
     : [];
   return (
     <section aria-label="Upcoming tournaments" className="card">
