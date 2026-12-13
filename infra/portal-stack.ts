@@ -112,7 +112,7 @@ export class PortalStack extends Stack {
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
-        callbackUrls: [`${siteUrl}/auth/callback.html`, "http://localhost:3000/auth/callback/"],
+        callbackUrls: [`${siteUrl}/auth/callback.html`, "http://localhost:3000/auth/callback.html"],
         logoutUrls: [`${siteUrl}/`, "http://localhost:3000/"],
       },
     });
