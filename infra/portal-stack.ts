@@ -146,27 +146,15 @@ export class PortalStack extends Stack {
       cognitoDomain: { domainPrefix: props.cognitoDomainPrefix ?? "iowa-smash-portal" },
     });
 
-    // Outside any VPC; reserved concurrency is the hard throttle on the write endpoint.
-    const adminFn = new nodejs.NodejsFunction(this, "AdminFn", {
-      entry: join(__dirname, "..", "lambda", "admin", "handler.ts"),
-      handler: "handler",
-      runtime: lambda.Runtime.NODEJS_22_X,
-      timeout: Duration.seconds(10),
-      reservedConcurrentExecutions: props.adminReservedConcurrency ?? 2,
-      environment: { USER_POOL_ID: userPool.userPoolId, USER_POOL_CLIENT_ID: userPoolClient.userPoolClientId },
-    });
-    // The Lambda verifies the Cognito JWT itself, so the URL is not IAM-protected.
-    const adminUrl = adminFn.addFunctionUrl({
-      authType: lambda.FunctionUrlAuthType.NONE,
-      cors: {
-        allowedOrigins: [siteUrl, "http://localhost:3000"],
-        allowedHeaders: ["authorization", "content-type"],
-        allowedMethods: [lambda.HttpMethod.ALL],
-      },
-    });
-
     // Raw StartGG data: immutable versions, on-demand, default AWS-owned encryption (no customer KMS).
     const rawTable = new dynamodb.Table(this, "RawTable", {
+      partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    // Admin Overrides + their append-only history + rebuild status. On-demand, AWS-owned encryption.
+    const overridesTable = new dynamodb.Table(this, "OverridesTable", {
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
@@ -189,8 +177,10 @@ export class PortalStack extends Stack {
         TOKEN_PARAM: tokenParamName,
         RAW_TABLE: rawTable.tableName,
         SNAPSHOT_BUCKET: snapshotBucket.bucketName,
+        OVERRIDES_TABLE: overridesTable.tableName,
       },
     });
+    overridesTable.grantReadData(ingestFn);
     rawTable.grantReadWriteData(ingestFn);
     snapshotBucket.grantPut(ingestFn);
     tokenParam.grantRead(ingestFn);
@@ -214,8 +204,10 @@ export class PortalStack extends Stack {
         RAW_TABLE: rawTable.tableName,
         STATE_TABLE: stateTable.tableName,
         SNAPSHOT_BUCKET: snapshotBucket.bucketName,
+        OVERRIDES_TABLE: overridesTable.tableName,
       },
     });
+    overridesTable.grantReadData(syncFn);
     rawTable.grantReadWriteData(syncFn);
     stateTable.grantReadWriteData(syncFn);
     snapshotBucket.grantPut(syncFn);
@@ -225,6 +217,58 @@ export class PortalStack extends Stack {
       schedule: events.Schedule.cron({ minute: "0", hour: "10" }),
       targets: [new targets.LambdaFunction(syncFn, { retryAttempts: 0 })],
     });
+
+    // Async rebuild after an Override save. Reserved concurrency 1 serialises (and so coalesces) bursts.
+    const rebuildFn = new nodejs.NodejsFunction(this, "RebuildFn", {
+      entry: join(__dirname, "..", "src", "overrides", "rebuild-handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      timeout: Duration.minutes(5),
+      memorySize: 512,
+      reservedConcurrentExecutions: 1,
+      retryAttempts: 0,
+      logRetention: logs.RetentionDays.ONE_MONTH,
+      environment: {
+        RAW_TABLE: rawTable.tableName,
+        STATE_TABLE: stateTable.tableName,
+        OVERRIDES_TABLE: overridesTable.tableName,
+        SNAPSHOT_BUCKET: snapshotBucket.bucketName,
+      },
+    });
+    rawTable.grantReadData(rebuildFn);
+    stateTable.grantReadWriteData(rebuildFn);
+    overridesTable.grantReadWriteData(rebuildFn);
+    snapshotBucket.grantPut(rebuildFn);
+
+    // Outside any VPC; reserved concurrency is the hard throttle on the write endpoint.
+    const adminFn = new nodejs.NodejsFunction(this, "AdminFn", {
+      entry: join(__dirname, "..", "lambda", "admin", "handler.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      timeout: Duration.seconds(30),
+      memorySize: 512,
+      reservedConcurrentExecutions: props.adminReservedConcurrency ?? 2,
+      environment: {
+        USER_POOL_ID: userPool.userPoolId,
+        USER_POOL_CLIENT_ID: userPoolClient.userPoolClientId,
+        OVERRIDES_TABLE: overridesTable.tableName,
+        RAW_TABLE: rawTable.tableName,
+        REBUILD_FUNCTION: rebuildFn.functionName,
+      },
+    });
+    // The Lambda verifies the Cognito JWT itself, so the URL is not IAM-protected.
+    const adminUrl = adminFn.addFunctionUrl({
+      authType: lambda.FunctionUrlAuthType.NONE,
+      cors: {
+        allowedOrigins: [siteUrl, "http://localhost:3000"],
+        allowedHeaders: ["authorization", "content-type"],
+        allowedMethods: [lambda.HttpMethod.ALL],
+      },
+    });
+
+    overridesTable.grantReadWriteData(adminFn);
+    rawTable.grantReadData(adminFn);
+    rebuildFn.grantInvoke(adminFn);
 
     const alertTopic = new sns.Topic(this, "AlertTopic");
     alertTopic.addSubscription(new subs.EmailSubscription(props.budgetEmail));

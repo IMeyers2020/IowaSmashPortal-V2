@@ -4,6 +4,7 @@ import type { StartggClient } from "./client";
 import { fetchTournamentPage } from "./fetch";
 import type { RawStore } from "./raw-store";
 import { HISTORY_START } from "./run";
+import type { OverrideMap } from "../overrides/model";
 import { buildSnapshots } from "../snapshots/build";
 
 export { HISTORY_START };
@@ -64,6 +65,8 @@ export interface RunSyncOptions {
   /** Polled before each page; return true when the Lambda is about to run out of time. */
   shouldStop: () => boolean;
   writeSnapshot: (path: string, body: string) => Promise<void>;
+  /** Current Overrides, merged into every build (they always win over StartGG). */
+  overrides?: () => Promise<OverrideMap>;
 }
 
 export interface SyncResult {
@@ -77,8 +80,11 @@ export interface SyncResult {
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** Writes only Snapshot files whose content hash changed; the manifest follows only if something else did. */
-async function publish(opts: RunSyncOptions): Promise<number> {
-  const files = buildSnapshots(await opts.store.latest(), { generatedAt: new Date(opts.now * 1000).toISOString() });
+export async function publishSnapshots(opts: Pick<RunSyncOptions, "store" | "state" | "now" | "writeSnapshot" | "overrides">): Promise<number> {
+  const files = buildSnapshots(await opts.store.latest(), {
+    generatedAt: new Date(opts.now * 1000).toISOString(),
+    overrides: await opts.overrides?.(),
+  });
   const hashes = await opts.state.getHashes();
   const { "manifest.json": manifest, ...rest } = files;
   let written = 0;
@@ -132,7 +138,7 @@ export async function runSync(opts: RunSyncOptions): Promise<SyncResult> {
     failure = e;
   }
   try {
-    result.snapshotsWritten = await publish(opts);
+    result.snapshotsWritten = await publishSnapshots(opts);
   } catch (e) {
     console.error("SNAPSHOT_REBUILD_FAILED", e instanceof Error ? e.message : e); // metric-filter alarm keys on this
     throw e;

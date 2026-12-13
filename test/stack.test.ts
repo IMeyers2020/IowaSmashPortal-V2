@@ -112,7 +112,7 @@ describe("PortalStack (ADR 0001 constraints)", () => {
 
   describe("ingest wiring", () => {
     const fns = Object.values(template.findResources("AWS::Lambda::Function")) as any[];
-    const ingest = fns.find((f) => f.Properties.Environment?.Variables?.RAW_TABLE);
+    const ingest = fns.find((f) => f.Properties.Environment?.Variables?.TOKEN_PARAM && !f.Properties.Environment.Variables.STATE_TABLE);
 
     it("has an on-demand raw table with no KMS key and retained data", () => {
       template.hasResourceProperties("AWS::DynamoDB::Table", {
@@ -130,7 +130,7 @@ describe("PortalStack (ADR 0001 constraints)", () => {
       expect(ingest.Properties.Timeout).toBe(900);
       expect(ingest.Properties.ReservedConcurrentExecutions).toBe(1);
       expect(Object.keys(ingest.Properties.Environment.Variables).sort()).toEqual(
-        ["RAW_TABLE", "SNAPSHOT_BUCKET", "TOKEN_PARAM"].sort(),
+        ["OVERRIDES_TABLE", "RAW_TABLE", "SNAPSHOT_BUCKET", "TOKEN_PARAM"].sort(),
       );
       template.resourceCountIs("AWS::Lambda::Url", 1); // admin only
     });
@@ -169,5 +169,36 @@ describe("PortalStack nightly sync (ticket 26)", () => {
     template.hasResourceProperties("AWS::Scheduler::Schedule", {
       ScheduleExpression: Match.stringLikeRegexp("^at\\("),
     });
+  });
+});
+
+describe("PortalStack Overrides (ticket 32)", () => {
+  const template = synth();
+  const fns = Object.values(template.findResources("AWS::Lambda::Function")) as any[];
+  const vars = (f: any) => f.Properties.Environment?.Variables ?? {};
+
+  it("stores Overrides, history and rebuild status in an on-demand table with no KMS", () => {
+    template.resourceCountIs("AWS::DynamoDB::Table", 3);
+    template.resourceCountIs("AWS::KMS::Key", 0);
+  });
+
+  it("runs the rebuild worker with reserved concurrency 1 so bursts of saves coalesce", () => {
+    const rebuild = fns.find((f) => vars(f).OVERRIDES_TABLE && vars(f).STATE_TABLE && !vars(f).TOKEN_PARAM);
+    expect(rebuild).toBeDefined();
+    expect(rebuild.Properties.ReservedConcurrentExecutions).toBe(1);
+    expect(rebuild.Properties.VpcConfig).toBeUndefined();
+    template.hasResourceProperties("AWS::Lambda::EventInvokeConfig", { MaximumRetryAttempts: 0 });
+  });
+
+  it("lets the admin Lambda read/write Overrides and invoke the rebuild worker, and nothing else public", () => {
+    const admin = fns.find((f) => vars(f).USER_POOL_ID);
+    expect(Object.keys(vars(admin))).toEqual(expect.arrayContaining(["OVERRIDES_TABLE", "RAW_TABLE", "REBUILD_FUNCTION"]));
+    expect(JSON.stringify(template.findResources("AWS::IAM::Policy"))).toContain("lambda:InvokeFunction");
+    template.resourceCountIs("AWS::Lambda::Url", 1);
+  });
+
+  it("makes the nightly sync read Overrides so they always win at build", () => {
+    const sync = fns.find((f) => vars(f).STATE_TABLE && vars(f).TOKEN_PARAM);
+    expect(vars(sync).OVERRIDES_TABLE).toBeDefined();
   });
 });

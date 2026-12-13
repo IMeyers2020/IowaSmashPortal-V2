@@ -16,7 +16,13 @@ export interface HistoryRow {
 export interface PlayerStats {
   id: number;
   gamerTag: string;
+  /** Effective Region: a Region Override if given, else the derived one. */
   region: string | null;
+  /** The Region without any Override, and how it was derived. */
+  derivedRegion: string | null;
+  regionBasis: "startgg-location" | "most-tournaments" | "none";
+  /** True when StartGG's location (not an Override) says Iowa. */
+  startggIowa: boolean;
   setsWon: number;
   setsPlayed: number;
   /** null when no sets were played. */
@@ -34,12 +40,20 @@ const yearCentral = (unix: number) =>
 
 /**
  * Pure: per-Iowa-Player career stats over Iowa Tournaments only.
- * An Iowa Player is one whose StartGG location is Iowa. (Override merge points are applied later, at Snapshot build.)
+ * An Iowa Player is one whose StartGG location is Iowa, or who has a Region Override.
  * Sets exclude DQs, byes and sets with no recorded winner; each singles event is counted separately.
  */
 export function computePlayers(
   raws: RawTournament[],
-  opts: { resolver?: RegionResolver; /** Count sets only from tournaments in these Central years (inclusive); career fields are unaffected. */ setYears?: { from: number; to: number } } = {},
+  opts: {
+    resolver?: RegionResolver;
+    /** Region Overrides (player id -> Region slug): they win, and add non-Iowa players as Iowa Players. */
+    regionOverrides?: Record<number, string>;
+    /** Also return players StartGG does not place in Iowa (Admin search); they have startggIowa false. */
+    includeNonIowa?: boolean;
+    /** Count sets only from tournaments in these Central years (inclusive); career fields are unaffected. */
+    setYears?: { from: number; to: number };
+  } = {},
 ): PlayerStats[] {
   const resolver = opts.resolver ?? NO_REGIONS;
   const acc = new Map<
@@ -85,13 +99,20 @@ export function computePlayers(
 
   const out: PlayerStats[] = [];
   for (const [id, a] of acc) {
-    if (!a.loc || !isIowa(a.loc.state)) continue;
+    const startggIowa = !!a.loc && isIowa(a.loc.state);
+    const override = opts.regionOverrides?.[id];
+    if (!startggIowa && !override && !opts.includeNonIowa) continue;
     const history = [...a.history.values()].sort((p, q) => q.startAt - p.startAt || q.tournamentId - p.tournamentId);
     const votes = [...a.regionVotes].sort((p, q) => q[1] - p[1] || p[0].localeCompare(q[0]));
+    const fromLocation = startggIowa ? resolver.forLocation(a.loc!) : null;
+    const derivedRegion = startggIowa ? (fromLocation ?? votes[0]?.[0] ?? null) : null;
     out.push({
       id,
       gamerTag: a.tag,
-      region: resolver.forLocation(a.loc) ?? votes[0]?.[0] ?? null,
+      region: override ?? derivedRegion,
+      derivedRegion,
+      regionBasis: fromLocation ? "startgg-location" : derivedRegion ? "most-tournaments" : "none",
+      startggIowa,
       setsWon: a.won,
       setsPlayed: a.played,
       winRate: a.played === 0 ? null : a.won / a.played,
