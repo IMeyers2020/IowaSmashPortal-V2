@@ -1,4 +1,5 @@
 import type { RawEvent, RawTournament } from "../ingest/raw";
+import type { OverrideMap } from "../overrides/model";
 import { weekStartOf } from "../lib/week";
 import { REGIONS } from "../regions/config";
 import { configRegionResolver, deriveRegion } from "../regions/derive";
@@ -61,11 +62,15 @@ function primaryEvent(t: RawTournament): RawEvent | undefined {
 }
 
 /** Pure: raw StartGG data in, Snapshot files (path -> JSON text) out. */
-export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: string; resolver?: RegionResolver }): Record<string, string> {
+export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: string; resolver?: RegionResolver; overrides?: OverrideMap }): Record<string, string> {
   const files: Record<string, string> = {};
   const iowa = raws.filter((t) => t.addrState === "IA").sort((a, b) => b.startAt - a.startAt || b.id - a.id);
   const summaries: TournamentSummary[] = [];
-  const players = computePlayers(raws, { resolver: opts.resolver ?? configRegionResolver(REGIONS) });
+  const overrides = opts.overrides ?? {};
+  const knownRegions = new Set(REGIONS.map((r) => r.slug));
+  const regionOverrides: Record<number, string> = {};
+  for (const [id, o] of Object.entries(overrides)) if (o.region && knownRegions.has(o.region)) regionOverrides[+id] = o.region;
+  const players = computePlayers(raws, { resolver: opts.resolver ?? configRegionResolver(REGIONS), regionOverrides });
   const iowaIds = new Set(players.map((p) => p.id));
   const tournamentById = new Map(iowa.map((t) => [t.id, t]));
 
@@ -105,7 +110,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
     files[`tournaments/${t.id}.json`] = JSON.stringify(snapshot);
   }
 
-  for (const p of players) files[`players/${p.id}.json`] = JSON.stringify(playerSnapshot(p, tournamentById));
+  for (const p of players) files[`players/${p.id}.json`] = JSON.stringify(playerSnapshot(p, tournamentById, overrides[p.id]));
   const playerIndex: PlayerIndexEntry[] = players
     .map((p) => ({ id: p.id, slug: playerSlug(p.gamerTag), gamerTag: p.gamerTag, region: p.region }))
     .sort((a, b) => a.gamerTag.localeCompare(b.gamerTag) || a.id - b.id);
@@ -119,15 +124,15 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
   return files;
 }
 
-/** Override merge point: Main/Secondary/Region Overrides are applied here once they exist (they default to StartGG's answer). */
-function playerSnapshot(p: PlayerStats, tournaments: Map<number, RawTournament>): PlayerSnapshot {
+/** Override merge point: Main/Secondary win over StartGG (which has no character data yet); Region is merged in computePlayers. */
+function playerSnapshot(p: PlayerStats, tournaments: Map<number, RawTournament>, override?: { main?: string; secondary?: string }): PlayerSnapshot {
   return {
     id: p.id,
     slug: playerSlug(p.gamerTag),
     gamerTag: p.gamerTag,
     region: p.region,
-    main: null,
-    secondary: null,
+    main: override?.main ?? null,
+    secondary: override?.secondary ?? null,
     startggUrl: `https://www.start.gg/user/${p.id}`,
     setsWon: p.setsWon,
     setsPlayed: p.setsPlayed,
