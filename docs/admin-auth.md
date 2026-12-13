@@ -8,6 +8,8 @@ The Admin's Google account MUST have 2-Step Verification enabled. Cognito cannot
 
 ## Human setup steps
 
+Deploys are done by CI; see `docs/deployment.md` for one-time AWS/GitHub setup.
+
 1. In Google Cloud Console create an OAuth client (Web). Authorized redirect URI: `https://<cognito-domain>/oauth2/idpresponse` (the `CognitoDomain` stack output).
 2. Deploy with `GoogleClientId` and `GoogleClientSecret` stack parameters (never commit them).
 3. Sign in once with the Admin Google account, then add that user to the `admin` group in the Cognito console (manual assignment).
