@@ -1,0 +1,60 @@
+import { App } from "aws-cdk-lib";
+import { Match, Template } from "aws-cdk-lib/assertions";
+import { PortalStack } from "../infra/portal-stack";
+
+function synth() {
+  const app = new App();
+  const stack = new PortalStack(app, "TestPortal", { budgetEmail: "owner@example.com" });
+  return Template.fromStack(stack);
+}
+
+describe("PortalStack (ADR 0001 constraints)", () => {
+  const template = synth();
+
+  it("has separate private site and snapshot buckets", () => {
+    template.resourceCountIs("AWS::S3::Bucket", 2);
+    template.allResourcesProperties("AWS::S3::Bucket", {
+      PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicAcls: true, RestrictPublicBuckets: true }),
+    });
+  });
+
+  it("serves both buckets through one CloudFront distribution with a friendly 404", () => {
+    template.resourceCountIs("AWS::CloudFront::Distribution", 1);
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({
+        CacheBehaviors: Match.arrayWith([Match.objectLike({ PathPattern: "/snapshots/*" })]),
+        CustomErrorResponses: Match.arrayWith([
+          Match.objectLike({ ErrorCode: 403, ResponseCode: 404, ResponsePagePath: "/404.html" }),
+          Match.objectLike({ ErrorCode: 404, ResponseCode: 404, ResponsePagePath: "/404.html" }),
+        ]),
+      }),
+    });
+  });
+
+  it("defines a budget alert of about $1.50", () => {
+    template.hasResourceProperties("AWS::Budgets::Budget", {
+      Budget: Match.objectLike({
+        BudgetLimit: { Amount: 1.5, Unit: "USD" },
+        TimeUnit: "MONTHLY",
+        BudgetType: "COST",
+      }),
+      NotificationsWithSubscribers: Match.arrayWith([
+        Match.objectLike({
+          Subscribers: [{ SubscriptionType: "EMAIL", Address: "owner@example.com" }],
+        }),
+      ]),
+    });
+  });
+
+  it("uses none of the forbidden services", () => {
+    for (const type of [
+      "AWS::EC2::VPC",
+      "AWS::EC2::NatGateway",
+      "AWS::KMS::Key",
+      "AWS::SecretsManager::Secret",
+      "AWS::ApiGateway::RestApi",
+    ]) {
+      template.resourceCountIs(type, 0);
+    }
+  });
+});
