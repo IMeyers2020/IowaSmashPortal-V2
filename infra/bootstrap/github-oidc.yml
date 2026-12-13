@@ -57,10 +57,12 @@ Resources:
                 Action: sts:AssumeRole
                 Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-*
               # The deploy script reads stack outputs directly to build the site before deploying.
+              # Scoped to all stacks (read-only): on the first deploy the stack doesn't exist yet, and
+              # a DescribeStacks on a missing stack name returns AccessDenied unless the ARN pattern matches.
               - Sid: ReadStackOutputs
                 Effect: Allow
                 Action: cloudformation:DescribeStacks
-                Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/${StackName}/*
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/*
 
 Outputs:
   RoleArn:
