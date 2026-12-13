@@ -28,7 +28,7 @@ const opts = { generatedAt: "2026-03-10T10:00:00.000Z" };
 describe("buildSnapshots", () => {
   it("writes a manifest, a tournaments index and one file per tournament", () => {
     const files = buildSnapshots([raw()], opts);
-    expect(Object.keys(files).sort()).toEqual(["manifest.json", "players/index.json", "regions/index.json", "tournaments/100.json", "tournaments/index.json"]);
+    expect(Object.keys(files).filter((k) => !k.startsWith("rankings/")).sort()).toEqual(["manifest.json", "players/index.json", "regions/index.json", "tournaments/100.json", "tournaments/index.json"]);
     expect(parse(files, "manifest.json")).toMatchObject({ dataUpdatedAt: "2026-03-10T10:00:00.000Z" });
     expect(parse(files, "tournaments/index.json").tournaments[0]).toMatchObject({
       id: 100, slug: "ames-weekly-12", name: "Ames Weekly 12", entrants: 3,
@@ -116,5 +116,52 @@ describe("buildSnapshots", () => {
       const t = parse(buildSnapshots([withLoc()], opts), "tournaments/100.json");
       expect(t.standings.map((s: any) => [s.gamerTag, s.iowaPlayer])).toEqual([["Alice", true], ["Bob", false]]);
     });
+  });
+});
+
+describe("rankings snapshots", () => {
+  const iaLoc = (city: string | null) => (city === null ? null : { state: "IA", city });
+  /** One singles event where `winner` beats `loser` `n` times. Opponents are Iowa Players. */
+  function mk(id: number, iso: string, rows: Array<[number, string, string | null]>, wins: Array<[number, number, number]>): RawTournament {
+    const t = raw({ id, slug: `tournament/t${id}`, startAt: central(iso), city: "Atlantis" });
+    t.events[0].standings = rows.map(([pid, tag, city], i) => ({ placement: i + 1, entrantId: pid, playerId: pid, gamerTag: tag, seed: i + 1, location: iaLoc(city) }));
+    t.events[0].sets = wins.flatMap(([w, l, n]) =>
+      Array.from({ length: n }, (_, k) => ({ id: `${id}-${w}-${l}-${k}`, round: 1, winnerEntrantId: w, displayScore: "3-0", isDq: false, isBye: false, slots: [{ entrantId: w, seed: 1 }, { entrantId: l, seed: 2 }] })),
+    );
+    return t;
+  }
+  // 2026: Alice(Ames) beats Bob(Ames) 10x; Cy(no region, unassigned) beats Bob 10x. 2025: Bob beats Alice 10x.
+  const data = () => [
+    mk(1, "2026-02-04T19:00:00-06:00", [[1, "Alice", "Ames"], [2, "Bob", "Ames"], [3, "Cy", "Atlantis"]], [[1, 2, 10], [3, 2, 10]]),
+    mk(2, "2025-02-04T19:00:00-06:00", [[2, "Bob", "Ames"], [1, "Alice", "Ames"]], [[2, 1, 10]]),
+  ];
+  const files = () => buildSnapshots(data(), opts);
+  const tags = (f: Record<string, string>, path: string) => JSON.parse(f[path]).entries.map((e: { gamerTag: string }) => e.gamerTag);
+
+  it("publishes statewide and per-Region files for this year, last year and all-time, stamped 'as of'", () => {
+    const f = files();
+    const s = parse(f, "rankings/statewide/this-year.json");
+    expect(s).toMatchObject({ scope: "statewide", period: "this-year", year: 2026, asOf: "2026-02-05T01:00:00.000Z" });
+    expect(tags(f, "rankings/statewide/this-year.json")).toEqual(["Alice", "Cy", "Bob"]);
+    expect(tags(f, "rankings/statewide/last-year.json")).toEqual(["Bob", "Alice"]);
+    expect(tags(f, "rankings/statewide/all-time.json")).toEqual(["Cy", "Alice", "Bob"]);
+    expect(tags(f, "rankings/ames/all-time.json")).toEqual(["Alice", "Bob"]);
+    expect(f["rankings/ames/this-year.json"]).toBeDefined();
+  });
+
+  it("Region rankings include only players assigned to that Region, while unassigned players still rank statewide", () => {
+    const f = files();
+    expect(tags(f, "rankings/ames/this-year.json")).toEqual(["Alice", "Bob"]);
+    expect(tags(f, "rankings/statewide/this-year.json")).toContain("Cy");
+    expect(tags(f, "rankings/ames/this-year.json")).not.toContain("Cy");
+    expect(tags(f, "rankings/dubuque/this-year.json")).toEqual([]);
+  });
+
+  it("keeps unranked players' record on their Player page", () => {
+    const t = data()[0];
+    t.events[0].sets = t.events[0].sets.slice(0, 3);
+    const f = buildSnapshots([t], opts);
+    expect(tags(f, "rankings/statewide/this-year.json")).toEqual([]);
+    expect(parse(f, "players/1.json")).toMatchObject({ setsPlayed: 3 });
   });
 });

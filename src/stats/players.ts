@@ -37,7 +37,10 @@ const yearCentral = (unix: number) =>
  * An Iowa Player is one whose StartGG location is Iowa. (Override merge points are applied later, at Snapshot build.)
  * Sets exclude DQs, byes and sets with no recorded winner; each singles event is counted separately.
  */
-export function computePlayers(raws: RawTournament[], opts: { resolver?: RegionResolver } = {}): PlayerStats[] {
+export function computePlayers(
+  raws: RawTournament[],
+  opts: { resolver?: RegionResolver; /** Count sets only from tournaments in these Central years (inclusive); career fields are unaffected. */ setYears?: { from: number; to: number } } = {},
+): PlayerStats[] {
   const resolver = opts.resolver ?? NO_REGIONS;
   const acc = new Map<
     number,
@@ -66,7 +69,8 @@ export function computePlayers(raws: RawTournament[], opts: { resolver?: RegionR
         if (!attended.has(s.playerId) && tRegion) a.regionVotes.set(tRegion, (a.regionVotes.get(tRegion) ?? 0) + 1);
         attended.add(s.playerId);
       }
-      for (const set of e.sets) {
+      const inPeriod = !opts.setYears || (yearCentral(t.startAt) >= opts.setYears.from && yearCentral(t.startAt) <= opts.setYears.to);
+      for (const set of inPeriod ? e.sets : []) {
         if (set.isDq || set.isBye || set.winnerEntrantId == null) continue;
         const [x, y] = set.slots;
         if (!x || !y) continue;

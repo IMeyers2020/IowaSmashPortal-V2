@@ -1,6 +1,7 @@
 "use client";
 
 import type { TournamentSummary } from "../snapshots/build";
+import { RankingsTable } from "../rankings/RankingsRoute";
 import { dateFmt, tournamentHref, useSnapshot } from "../tournaments/TournamentsRoute";
 
 export const RECENT_COUNT = 10;
@@ -60,6 +61,9 @@ function RegionPage({ slug }: { slug: string }) {
           ))}
         </ul>
       )}
+      <h2>Rankings, this year</h2>
+      <RankingsTable path={`rankings/${slug}/this-year.json`} />
+      <a href={`/rankings?scope=${encodeURIComponent(slug)}`}>Other periods</a>{" "}
       <a href={`/tournaments?region=${encodeURIComponent(slug)}`}>See all {region.name} tournaments</a>
     </>
   );
