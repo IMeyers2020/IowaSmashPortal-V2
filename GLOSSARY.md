@@ -12,14 +12,14 @@ _Avoid_: Hub, dashboard
 A playable feature built on Portal data: the **Daily Player Game** or the **Fantasy Bracket**.
 
 **Iowa Player**:
-A player whose StartGG location is Iowa, unless an **Override** says otherwise.
+A player whose StartGG location is Iowa, or who has a Region **Override**. A Region Override is the only way to add or place a player; there is no Override that excludes one.
 _Avoid_: Local
 
 **Iowa Tournament**:
 A tournament whose venue is in Iowa.
 
 **Override**:
-An admin-set value for a player's Main Character, Secondary Character or Region that takes precedence over StartGG data.
+An admin-set value for a player's Main Character, Secondary Character or Region that takes precedence over StartGG data. Clearing an Override returns the player to StartGG's answer.
 _Avoid_: Correction, patch
 
 **Snapshot**:
