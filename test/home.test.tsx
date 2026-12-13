@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { DataUpdated } from "../src/app/DataUpdated";
 import { Home } from "../src/app/Home";
 import { SiteNav } from "../src/app/SiteNav";
 
@@ -34,20 +35,6 @@ const rankings = { schemaVersion: 1, scope: "statewide", period: "this-year", ye
 const full = { "manifest.json": manifest, "weeks/index.json": weekIndex, "weeks/2026-03-02.json": week, "tournaments/index.json": tournaments, "rankings/statewide/this-year.json": rankings };
 
 describe("Home page", () => {
-  it("shows the manifest's data-updated time in the footer", async () => {
-    stub(full);
-    render(<Home now={NOW} />);
-    const footer = await screen.findByRole("contentinfo");
-    expect(await within(footer).findByText(/Mar 14, 2026/)).toBeInTheDocument();
-    expect(footer).toHaveTextContent("Data updated");
-  });
-
-  it("says the data time is unavailable when the manifest cannot be loaded", async () => {
-    stub({});
-    render(<Home now={NOW} />);
-    expect(await screen.findByRole("contentinfo")).toHaveTextContent("Data update time unavailable");
-  });
-
   it("shows the latest Week's winners and biggest Upset", async () => {
     stub(full);
     render(<Home now={NOW} />);
@@ -103,6 +90,23 @@ describe("Home page", () => {
     expect(await screen.findByText("No upcoming tournaments")).toBeInTheDocument();
     expect(await screen.findByText("No ranked players yet")).toBeInTheDocument();
   });
+});
+
+describe("Site footer", () => {
+  it("shows the manifest's data-updated time in the footer", async () => {
+    stub(full);
+    render(<DataUpdated />);
+    const footer = await screen.findByRole("contentinfo");
+    expect(await within(footer).findByText(/Mar 14, 2026/)).toBeInTheDocument();
+    expect(footer).toHaveTextContent("Data updated");
+  });
+
+  it("says the data time is unavailable when the manifest cannot be loaded", async () => {
+    stub({});
+    render(<DataUpdated />);
+    expect(await screen.findByRole("contentinfo")).toHaveTextContent("Data update time unavailable");
+  });
+
 });
 
 describe("Site navigation", () => {

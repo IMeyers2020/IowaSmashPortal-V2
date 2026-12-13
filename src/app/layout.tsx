@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { PlayerSearch } from "../players/PlayerSearch";
+import { DataUpdated } from "./DataUpdated";
 import { SiteNav } from "./SiteNav";
 import "./globals.css";
 
@@ -15,6 +16,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <PlayerSearch />
         </header>
         {children}
+        <DataUpdated />
       </body>
     </html>
   );

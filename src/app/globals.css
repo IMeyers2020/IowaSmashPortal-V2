@@ -43,7 +43,7 @@ input, select, button { font: inherit; max-width: 100%; min-height: 2.5rem; }
 [role="search"] { position: relative; }
 [role="search"] input { width: 100%; min-width: 12rem; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0 0.75rem; }
 
-.dashboard { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+.home-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; min-width: 0; }
 .card ul, .card ol { margin: 0.25rem 0 0.75rem; }
 .card li span { color: var(--muted); font-size: 0.9em; }
@@ -57,7 +57,7 @@ footer { color: var(--muted); font-size: 0.85rem; padding-bottom: 2rem; }
   .games { grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 56rem) {
-  .dashboard { grid-template-columns: 1.4fr 1fr 1fr; }
-  .dashboard .wide { grid-column: 1 / -1; }
-  .dashboard .card.wide:first-child { grid-column: 1 / 2; grid-row: span 2; }
+  .home-grid { grid-template-columns: 1.4fr 1fr 1fr; }
+  .home-grid .wide { grid-column: 1 / -1; }
+  .home-grid .card.wide:first-child { grid-column: 1 / 2; grid-row: span 2; }
 }
