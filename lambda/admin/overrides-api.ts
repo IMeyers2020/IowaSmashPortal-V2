@@ -10,6 +10,8 @@ export interface AdminDeps {
   rebuild: RebuildState;
   /** Fires the async rebuild worker (does not wait for it). */
   requestRebuild: () => Promise<void>;
+  /** Fires the scheduled sync function (same checkpointed run as the nightly one; does not wait). */
+  requestSync?: () => Promise<void>;
   loadRaws: () => Promise<RawTournament[]>;
   now?: () => number;
 }
@@ -48,6 +50,11 @@ export function createOverridesApi(deps: AdminDeps) {
         await deps.requestRebuild();
         return res(202, await status());
       }
+    }
+    if (parts[0] === "sync" && parts.length === 1 && req.method === "POST") {
+      if (!deps.requestSync) return res(501, { error: "sync not configured" });
+      await deps.requestSync();
+      return res(202, { started: true });
     }
     if (parts[0] !== "players") return res(404, { error: "not found" });
 

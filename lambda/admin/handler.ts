@@ -81,7 +81,7 @@ export async function createHandler(config: AdminConfig, deps?: AdminDeps) {
 export type { Jwk };
 
 let cached: ReturnType<typeof createHandler> | undefined;
-/** Lambda entry point. Env: USER_POOL_ID, USER_POOL_CLIENT_ID, OVERRIDES_TABLE, RAW_TABLE, REBUILD_FUNCTION. */
+/** Lambda entry point. Env: USER_POOL_ID, USER_POOL_CLIENT_ID, OVERRIDES_TABLE, RAW_TABLE, REBUILD_FUNCTION, SYNC_FUNCTION. */
 export const handler = async (event: UrlEvent) => {
   cached ??= (async () => {
     const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -93,6 +93,9 @@ export const handler = async (event: UrlEvent) => {
         store: new DynamoOverrideStore(doc, overridesTable),
         rebuild: new DynamoRebuildState(doc, overridesTable),
         loadRaws: () => new DynamoRawStore(doc, process.env.RAW_TABLE!).latest(),
+        requestSync: async () => {
+          await lambda.send(new InvokeCommand({ FunctionName: process.env.SYNC_FUNCTION!, InvocationType: "Event" }));
+        },
         requestRebuild: async () => {
           await lambda.send(new InvokeCommand({ FunctionName: process.env.REBUILD_FUNCTION!, InvocationType: "Event" }));
         },

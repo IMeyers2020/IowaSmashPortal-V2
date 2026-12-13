@@ -18,3 +18,5 @@ The admin Lambda (`AdminApiUrl` output) verifies the Cognito ID token and reject
 ## Overrides flow
 
 The Players tab calls the admin Lambda (`/players`, `/players/{id}`, `PUT|DELETE /players/{id}/overrides/{main|secondary|region}`, `GET|POST /rebuild`). Every write goes to the Overrides DynamoDB table first (with an append-only history item), then fires the async `RebuildFn` (reserved concurrency 1, 5s debounce) which rebuilds the Snapshots with Overrides merged and writes only changed files. A failed rebuild leaves the Override saved; the UI shows "Saved, not yet published" with Retry (`POST /rebuild`). The nightly sync also merges Overrides, so they always win.
+
+See `docs/snapshot-contract.md` for the Snapshot schemas, the function-URL pattern for the Games, and `POST /sync` (Admin sync now).

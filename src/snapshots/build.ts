@@ -98,7 +98,13 @@ function primaryEvent(t: RawTournament): RawEvent | undefined {
 }
 
 /** Pure: raw StartGG data in, Snapshot files (path -> JSON text) out. */
-export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: string; resolver?: RegionResolver; overrides?: OverrideMap }): Record<string, string> {
+/**
+ * Extension point for Game Snapshots (e.g. the Daily Player Game pool). Receives the Override-merged
+ * players, so it is re-run on every rebuild, including after a main or Region Override changes.
+ */
+export type SnapshotExtension = (ctx: { players: PlayerStats[]; overrides: OverrideMap; generatedAt: string }) => Record<string, string>;
+
+export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: string; resolver?: RegionResolver; overrides?: OverrideMap; extensions?: SnapshotExtension[] }): Record<string, string> {
   const files: Record<string, string> = {};
   const iowa = raws.filter((t) => t.addrState === "IA").sort((a, b) => b.startAt - a.startAt || b.id - a.id);
   const summaries: TournamentSummary[] = [];
@@ -159,6 +165,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
   });
   addRankings(files, raws, { ...opts, regionOverrides });
   Object.assign(files, buildWeeks(iowa, summaries, opts.generatedAt));
+  for (const ext of opts.extensions ?? []) Object.assign(files, ext({ players, overrides, generatedAt: opts.generatedAt }));
   files["manifest.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, dataUpdatedAt: opts.generatedAt });
   return files;
 }

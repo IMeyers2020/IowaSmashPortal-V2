@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { PlayersTab } from "./PlayersTab";
+import { SyncNow } from "./SyncNow";
 import { getSession, isAdmin, type Session } from "../../lib/auth";
 
 const TABS = ["Players", "Needs a main", "Fantasy tournaments"] as const;
@@ -16,6 +17,7 @@ export function AdminArea() {
   return (
     <main>
       <h1>Admin</h1>
+      <SyncNow token={session!.idToken} />
       <div role="tablist">
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
