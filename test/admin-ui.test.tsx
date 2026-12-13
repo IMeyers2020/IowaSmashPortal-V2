@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { AdminArea } from "../src/app/admin.htmlAdminArea";
+import { AdminArea } from "../src/app/admin/AdminArea";
 import { AuthNav } from "../src/app/AuthNav";
 import { ID_TOKEN_KEY } from "../src/lib/auth";
 
