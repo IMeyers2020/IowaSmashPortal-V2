@@ -1,8 +1,8 @@
 import type { RawEvent, RawTournament } from "../ingest/raw";
 import { weekStartOf } from "../lib/week";
 import { REGIONS } from "../regions/config";
-import { deriveRegion } from "../regions/derive";
-import { computePlayers, NO_REGIONS, type PlayerStats, type RegionResolver } from "../stats/players";
+import { configRegionResolver, deriveRegion } from "../regions/derive";
+import { computePlayers, type PlayerStats, type RegionResolver } from "../stats/players";
 
 export const SCHEMA_VERSION = 1;
 
@@ -65,7 +65,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
   const files: Record<string, string> = {};
   const iowa = raws.filter((t) => t.addrState === "IA").sort((a, b) => b.startAt - a.startAt || b.id - a.id);
   const summaries: TournamentSummary[] = [];
-  const players = computePlayers(raws, { resolver: opts.resolver ?? NO_REGIONS });
+  const players = computePlayers(raws, { resolver: opts.resolver ?? configRegionResolver(REGIONS) });
   const iowaIds = new Set(players.map((p) => p.id));
   const tournamentById = new Map(iowa.map((t) => [t.id, t]));
 

@@ -28,10 +28,7 @@ const opts = { generatedAt: "2026-03-10T10:00:00.000Z" };
 describe("buildSnapshots", () => {
   it("writes a manifest, a tournaments index and one file per tournament", () => {
     const files = buildSnapshots([raw()], opts);
-    expect(Object.keys(files).sort()).toEqual(["manifest.json", "regions/index.json", "tournaments/100.json", "tournaments/index.json"]);
-  });
-
-    expect(Object.keys(files).sort()).toEqual(["manifest.json", "players/index.json", "tournaments/100.json", "tournaments/index.json"]);
+    expect(Object.keys(files).sort()).toEqual(["manifest.json", "players/index.json", "regions/index.json", "tournaments/100.json", "tournaments/index.json"]);
     expect(parse(files, "manifest.json")).toMatchObject({ dataUpdatedAt: "2026-03-10T10:00:00.000Z" });
     expect(parse(files, "tournaments/index.json").tournaments[0]).toMatchObject({
       id: 100, slug: "ames-weekly-12", name: "Ames Weekly 12", entrants: 3,
@@ -97,12 +94,22 @@ describe("buildSnapshots", () => {
 
     it("publishes a Player page and search index entry for every Iowa Player, with no rank", () => {
       const files = buildSnapshots([withLoc()], opts);
-      expect(parse(files, "players/index.json").players).toEqual([{ id: 501, slug: "alice", gamerTag: "Alice", region: null }]);
+      expect(parse(files, "players/index.json").players).toEqual([{ id: 501, slug: "alice", gamerTag: "Alice", region: "ames" }]);
       const p = parse(files, "players/501.json");
       expect(p).toMatchObject({ gamerTag: "Alice", main: null, secondary: null, setsWon: 1, setsPlayed: 1, winRate: 1, startggUrl: "https://www.start.gg/user/501" });
       expect(p).not.toHaveProperty("rank");
       expect(p.history).toEqual([{ tournamentId: 100, tournamentSlug: "ames-weekly-12", tournamentName: "Ames Weekly 12", startAt: expect.any(Number), placement: 1, seed: 3 }]);
       expect(files["players/502.json"]).toBeUndefined();
+    });
+
+    it("gives a Player a Region from the config by StartGG city, else from the Region most attended", () => {
+      const t = withLoc();
+      t.events[0].standings[0].location = { state: "IA", city: "Atlantis" };
+      const region = (tt: RawTournament) => parse(buildSnapshots([tt], opts), "players/501.json").region;
+      expect(region(t)).toBe("ames");
+      const t2 = withLoc();
+      t2.events[0].standings[0].location = { state: "IA", city: "Des Moines" };
+      expect(region(t2)).toBe("des-moines-metro");
     });
 
     it("flags only Iowa Players as linkable on Tournament standings", () => {
