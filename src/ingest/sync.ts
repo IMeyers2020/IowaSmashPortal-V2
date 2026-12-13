@@ -5,7 +5,7 @@ import { fetchTournamentPage } from "./fetch";
 import type { RawStore } from "./raw-store";
 import { HISTORY_START } from "./run";
 import type { OverrideMap } from "../overrides/model";
-import { buildSnapshots } from "../snapshots/build";
+import { buildSnapshots, type SnapshotExtension } from "../snapshots/build";
 
 export { HISTORY_START };
 /** Incremental runs re-fetch events that started within this window (seconds), plus anything upcoming. */
@@ -80,10 +80,11 @@ export interface SyncResult {
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** Writes only Snapshot files whose content hash changed; the manifest follows only if something else did. */
-export async function publishSnapshots(opts: Pick<RunSyncOptions, "store" | "state" | "now" | "writeSnapshot" | "overrides">): Promise<number> {
+export async function publishSnapshots(opts: Pick<RunSyncOptions, "store" | "state" | "now" | "writeSnapshot" | "overrides"> & { extensions?: SnapshotExtension[] }): Promise<number> {
   const files = buildSnapshots(await opts.store.latest(), {
     generatedAt: new Date(opts.now * 1000).toISOString(),
     overrides: await opts.overrides?.(),
+    extensions: opts.extensions,
   });
   const hashes = await opts.state.getHashes();
   const { "manifest.json": manifest, ...rest } = files;

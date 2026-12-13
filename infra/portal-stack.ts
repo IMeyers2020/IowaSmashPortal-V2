@@ -254,6 +254,7 @@ export class PortalStack extends Stack {
         OVERRIDES_TABLE: overridesTable.tableName,
         RAW_TABLE: rawTable.tableName,
         REBUILD_FUNCTION: rebuildFn.functionName,
+        SYNC_FUNCTION: syncFn.functionName,
       },
     });
     // The Lambda verifies the Cognito JWT itself, so the URL is not IAM-protected.
@@ -269,6 +270,7 @@ export class PortalStack extends Stack {
     overridesTable.grantReadWriteData(adminFn);
     rawTable.grantReadData(adminFn);
     rebuildFn.grantInvoke(adminFn);
+    syncFn.grantInvoke(adminFn); // 'sync now' runs the same checkpointed SyncFn as the nightly schedule
 
     const alertTopic = new sns.Topic(this, "AlertTopic");
     alertTopic.addSubscription(new subs.EmailSubscription(props.budgetEmail));
