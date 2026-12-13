@@ -63,4 +63,26 @@ describe("PortalStack (ADR 0001 constraints)", () => {
       template.resourceCountIs(type, 0);
     }
   });
+
+  it("has one Google-only Cognito pool with an admin group", () => {
+    template.resourceCountIs("AWS::Cognito::UserPool", 1);
+    template.hasResourceProperties("AWS::Cognito::UserPoolIdentityProvider", { ProviderName: "Google", ProviderType: "Google" });
+    template.resourceCountIs("AWS::Cognito::UserPoolIdentityProvider", 1);
+    template.hasResourceProperties("AWS::Cognito::UserPoolGroup", { GroupName: "admin" });
+    template.hasResourceProperties("AWS::Cognito::UserPoolClient", {
+      SupportedIdentityProviders: ["Google"],
+      GenerateSecret: false,
+      AllowedOAuthFlows: ["code"],
+    });
+    template.hasResourceProperties("AWS::Cognito::UserPool", { AdminCreateUserConfig: { AllowAdminCreateUserOnly: true } });
+  });
+
+  it("exposes the admin Lambda by function URL, outside a VPC, with reserved concurrency", () => {
+    template.hasResourceProperties("AWS::Lambda::Url", { AuthType: "NONE" });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      ReservedConcurrentExecutions: 2,
+      Environment: { Variables: Match.objectLike({ USER_POOL_ID: Match.anyValue(), USER_POOL_CLIENT_ID: Match.anyValue() }) },
+      VpcConfig: Match.absent(),
+    });
+  });
 });

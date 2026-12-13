@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AuthNav } from "./AuthNav";
 
 export const MANIFEST_URL = "/snapshots/manifest.json";
 
@@ -30,6 +31,9 @@ export function Home() {
 
   return (
     <>
+      <header>
+        <AuthNav />
+      </header>
       <main>
         <h1>Iowa Smash Portal</h1>
         <p>Tournaments, regions, rankings and weekly stats for Iowa Smash Ultimate.</p>
