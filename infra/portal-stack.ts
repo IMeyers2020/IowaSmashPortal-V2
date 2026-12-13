@@ -59,7 +59,7 @@ export class PortalStack extends Stack {
             eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
             function: new cloudfront.Function(this, "SpaRewrite", {
               code: cloudfront.FunctionCode.fromInline(
-                "function handler(event){var r=event.request;if(r.uri==='/tournaments'||r.uri.indexOf('/tournaments/')===0){r.uri='/tournaments.html';}return r;}",
+                "function handler(event){var r=event.request;if(r.uri==='/tournaments'||r.uri.indexOf('/tournaments/')===0){r.uri='/tournaments.html';}else if(r.uri==='/regions'||r.uri.indexOf('/regions/')===0){r.uri='/regions.html';}return r;}",
               ),
               runtime: cloudfront.FunctionRuntime.JS_2_0,
             }),

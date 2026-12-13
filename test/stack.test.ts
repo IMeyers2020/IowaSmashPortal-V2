@@ -24,6 +24,12 @@ describe("PortalStack (ADR 0001 constraints)", () => {
     });
   });
 
+  it("rewrites Region URLs to the exported regions page", () => {
+    template.hasResourceProperties("AWS::CloudFront::Function", {
+      FunctionCode: Match.stringLikeRegexp("/regions\\.html"),
+    });
+  });
+
   it("serves both buckets through one CloudFront distribution with a friendly 404", () => {
     template.resourceCountIs("AWS::CloudFront::Distribution", 1);
     template.hasResourceProperties("AWS::CloudFront::Distribution", {

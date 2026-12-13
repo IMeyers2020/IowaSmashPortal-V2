@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { TournamentSnapshot, TournamentSummary } from "../snapshots/build";
-import { selectTournaments } from "./list";
+import { MIN_DATE, selectTournaments } from "./list";
+import { RegionsNav } from "../regions/RegionsRoute";
 
 const SNAPSHOTS = "/snapshots/";
 
@@ -17,7 +18,7 @@ async function load<T>(path: string): Promise<T | null> {
 
 type State<T> = { status: "loading" } | { status: "missing" } | { status: "ready"; data: T };
 
-function useSnapshot<T>(path: string | null): State<T> {
+export function useSnapshot<T>(path: string | null): State<T> {
   const [state, setState] = useState<State<T>>({ status: "loading" });
   useEffect(() => {
     if (path === null) return setState({ status: "missing" });
@@ -46,7 +47,7 @@ function shiftWeek(weekStart: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-const dateFmt = (unix: number) =>
+export const dateFmt = (unix: number) =>
   new Date(unix * 1000).toLocaleDateString("en-US", { timeZone: "America/Chicago", dateStyle: "medium" });
 
 function TournamentRow({ t }: { t: TournamentSummary }) {
@@ -60,16 +61,35 @@ function TournamentRow({ t }: { t: TournamentSummary }) {
 
 function TournamentsList({ search, now }: { search: string; now: number }) {
   const state = useSnapshot<{ tournaments: TournamentSummary[] }>("tournaments/index.json");
+  const regions = useSnapshot<{ regions: { slug: string; name: string }[] }>("regions/index.json");
   if (state.status === "loading") return <p>Loading tournaments…</p>;
   if (state.status === "missing") return <p>Tournaments are unavailable right now.</p>;
   const params = new URLSearchParams(search);
   const view = selectTournaments(state.data.tournaments, params, now);
-  const base = { q: view.q || undefined, week: view.weekStart && params.get("week") ? view.weekStart : undefined };
+  const base = {
+    q: view.q || undefined,
+    region: view.region || undefined,
+    from: view.from || undefined,
+    to: view.to || undefined,
+    week: view.weekStart && params.get("week") ? view.weekStart : undefined };
   const heading = view.weekStart ? `Week of ${view.weekStart}` : "Search results";
   return (
     <>
       <form method="get" action="/tournaments" role="search">
         <input type="search" name="q" defaultValue={view.q} aria-label="Search tournaments by name" placeholder="Search tournaments" />
+        <label>
+          Region{" "}
+          <select key={regions.status} name="region" defaultValue={view.region}>
+            <option value="">All regions</option>
+            {regions.status === "ready" && regions.data.regions.map((r) => <option key={r.slug} value={r.slug}>{r.name}</option>)}
+          </select>
+        </label>{" "}
+        <label>
+          From <input type="date" name="from" min={MIN_DATE} defaultValue={view.from} />
+        </label>{" "}
+        <label>
+          To <input type="date" name="to" min={MIN_DATE} defaultValue={view.to} />
+        </label>{" "}
         <button type="submit">Search</button>
       </form>
       {view.upcoming.length > 0 && (
@@ -165,7 +185,7 @@ function TournamentPage({ id }: { id: number }) {
 /** Routes /tournaments (list) and /tournaments/<startgg id>/<cosmetic slug> (detail). Props mirror the URL. */
 export function TournamentsRoute({ pathname, search, now }: { pathname: string; search: string; now: number }) {
   const [, id] = /^\/tournaments\/([^/]+)/.exec(pathname) ?? [];
-  return <main>{id === undefined ? <>
+  return <main><RegionsNav />{id === undefined ? <>
     <h1>Tournaments</h1>
     <TournamentsList search={search} now={now} />
   </> : /^\d+$/.test(id) ? <TournamentPage id={Number(id)} /> : <NotFoundTournament />}</main>;

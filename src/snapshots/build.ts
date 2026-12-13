@@ -1,5 +1,7 @@
 import type { RawEvent, RawTournament } from "../ingest/raw";
 import { weekStartOf } from "../lib/week";
+import { REGIONS } from "../regions/config";
+import { deriveRegion } from "../regions/derive";
 
 export const SCHEMA_VERSION = 1;
 
@@ -18,6 +20,8 @@ export interface TournamentSummary {
   startAt: number;
   weekStart: string;
   city: string | null;
+  /** Region slug, or null for online/unmappable events. */
+  region: string | null;
   entrants: number;
 }
 export interface TournamentSnapshot extends Omit<TournamentSummary, "weekStart" | "entrants"> {
@@ -40,6 +44,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
 
   for (const t of iowa) {
     const event = primaryEvent(t);
+    const region = deriveRegion(t, REGIONS);
     summaries.push({
       id: t.id,
       slug: cosmeticSlug(t.slug),
@@ -47,6 +52,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
       startAt: t.startAt,
       weekStart: weekStartOf(t.startAt),
       city: t.city,
+      region,
       entrants: event?.numEntrants ?? 0,
     });
     const snapshot: TournamentSnapshot = {
@@ -55,6 +61,7 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
       name: t.name,
       startAt: t.startAt,
       city: t.city,
+      region,
       venue: t.venueName,
       startggUrl: `https://www.start.gg/${t.slug}`,
       standings: (event?.standings ?? [])
@@ -71,6 +78,10 @@ export function buildSnapshots(raws: RawTournament[], opts: { generatedAt: strin
   }
 
   files["tournaments/index.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, tournaments: summaries });
+  files["regions/index.json"] = JSON.stringify({
+    schemaVersion: SCHEMA_VERSION,
+    regions: REGIONS.map((r) => ({ slug: r.slug, name: r.name })),
+  });
   files["manifest.json"] = JSON.stringify({ schemaVersion: SCHEMA_VERSION, dataUpdatedAt: opts.generatedAt });
   return files;
 }

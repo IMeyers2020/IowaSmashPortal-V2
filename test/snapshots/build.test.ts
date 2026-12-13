@@ -28,7 +28,7 @@ const opts = { generatedAt: "2026-03-10T10:00:00.000Z" };
 describe("buildSnapshots", () => {
   it("writes a manifest, a tournaments index and one file per tournament", () => {
     const files = buildSnapshots([raw()], opts);
-    expect(Object.keys(files).sort()).toEqual(["manifest.json", "tournaments/100.json", "tournaments/index.json"]);
+    expect(Object.keys(files).sort()).toEqual(["manifest.json", "regions/index.json", "tournaments/100.json", "tournaments/index.json"]);
     expect(parse(files, "manifest.json")).toMatchObject({ dataUpdatedAt: "2026-03-10T10:00:00.000Z" });
     expect(parse(files, "tournaments/index.json").tournaments[0]).toMatchObject({
       id: 100, slug: "ames-weekly-12", name: "Ames Weekly 12", entrants: 3,
@@ -68,5 +68,16 @@ describe("buildSnapshots", () => {
 
   it("is deterministic so unchanged data produces identical files", () => {
     expect(buildSnapshots([raw()], opts)).toEqual(buildSnapshots([raw()], opts));
+  });
+
+  it("sets each tournament's Region from its venue, none for online or unmappable events", () => {
+    const files = buildSnapshots(
+      [raw({ id: 1 }), raw({ id: 2, isOnline: true }), raw({ id: 3, city: "Atlantis" })],
+      opts,
+    );
+    const region = Object.fromEntries(parse(files, "tournaments/index.json").tournaments.map((t: any) => [t.id, t.region]));
+    expect(region).toEqual({ 1: "ames", 2: null, 3: null });
+    expect(parse(files, "tournaments/1.json").region).toBe("ames");
+    expect(parse(files, "regions/index.json").regions).toContainEqual({ slug: "ames", name: "Ames" });
   });
 });
