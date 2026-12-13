@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { WeekSnapshot, WeekUpset } from "../snapshots/build";
 import { TOP_UPSETS } from "../snapshots/build";
 import { useSnapshot } from "../tournaments/TournamentsRoute";
-import { RegionsNav } from "../regions/RegionsRoute";
 
 type WeekIndex = { weeks: string[]; currentWeek: string; latestCompleted: string };
 
@@ -84,5 +83,5 @@ function WeeklyPage({ requested }: { requested: string | null }) {
 
 /** /weekly?week=YYYY-MM-DD (a Monday); defaults to the latest completed Week. */
 export function WeeklyRoute({ search }: { search: string }) {
-  return <main><RegionsNav /><WeeklyPage requested={new URLSearchParams(search).get("week")} /></main>;
+  return <main><WeeklyPage requested={new URLSearchParams(search).get("week")} /></main>;
 }

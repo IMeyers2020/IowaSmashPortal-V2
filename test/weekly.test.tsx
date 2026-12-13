@@ -56,6 +56,7 @@ describe("Weekly Stats", () => {
     render(<WeeklyRoute search="" />);
     await screen.findByText("Champ");
     expect(screen.getByText(/Online/)).toBeInTheDocument();
+    await screen.findByRole("option", { name: "Ames" });
     fireEvent.change(screen.getByLabelText("Region"), { target: { value: "ames" } });
     const ups = screen.getByRole("region", { name: "Upsets" });
     expect(within(ups).queryByText(/Online/)).toBeNull();
