@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, "integration/**"]
+    branches: ["integration/**"] # main is covered by deploy.yml
   pull_request:
 jobs:
   test:
