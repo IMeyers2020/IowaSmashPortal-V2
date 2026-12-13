@@ -1,5 +1,12 @@
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import type { Jwk, Jwks } from "aws-jwt-verify/jwk";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import { DynamoRawStore } from "../../src/ingest/raw-store";
+import { DynamoRebuildState } from "../../src/overrides/rebuild";
+import { DynamoOverrideStore } from "../../src/overrides/store";
+import { createOverridesApi, type AdminDeps } from "./overrides-api";
 
 export interface AdminConfig {
   userPoolId: string;
@@ -10,6 +17,11 @@ export interface AdminConfig {
 
 interface UrlEvent {
   headers?: Record<string, string | undefined>;
+  rawPath?: string;
+  rawQueryString?: string;
+  body?: string;
+  isBase64Encoded?: boolean;
+  requestContext?: { http?: { method?: string } };
 }
 interface UrlResult {
   statusCode: number;
@@ -23,7 +35,8 @@ const reply = (statusCode: number, body: unknown): UrlResult => ({
   body: JSON.stringify(body),
 });
 
-export async function createHandler(config: AdminConfig) {
+export async function createHandler(config: AdminConfig, deps?: AdminDeps) {
+  const api = deps && createOverridesApi(deps);
   const verifier = CognitoJwtVerifier.create({
     userPoolId: config.userPoolId,
     clientId: config.clientId,
@@ -44,18 +57,47 @@ export async function createHandler(config: AdminConfig) {
     }
     if (!Array.isArray(groups) || !groups.includes("admin")) return reply(403, { error: "admin only" });
 
-    return reply(200, { ok: true });
+    const path = event.rawPath ?? "/";
+    if (!api || path === "/") return reply(200, { ok: true });
+    let body: unknown;
+    if (event.body) {
+      try {
+        const text = event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
+        body = JSON.parse(text);
+      } catch {
+        return reply(400, { error: "invalid JSON" });
+      }
+    }
+    const out = await api({
+      method: (event.requestContext?.http?.method ?? "GET").toUpperCase(),
+      path,
+      query: new URLSearchParams(event.rawQueryString ?? ""),
+      body,
+    });
+    return reply(out.status, out.body);
   };
 }
 
 export type { Jwk };
 
 let cached: ReturnType<typeof createHandler> | undefined;
-/** Lambda entry point. Overrides endpoints are added by later tickets. */
+/** Lambda entry point. Env: USER_POOL_ID, USER_POOL_CLIENT_ID, OVERRIDES_TABLE, RAW_TABLE, REBUILD_FUNCTION. */
 export const handler = async (event: UrlEvent) => {
-  cached ??= createHandler({
-    userPoolId: process.env.USER_POOL_ID!,
-    clientId: process.env.USER_POOL_CLIENT_ID!,
-  });
+  cached ??= (async () => {
+    const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+    const lambda = new LambdaClient({});
+    const overridesTable = process.env.OVERRIDES_TABLE!;
+    return createHandler(
+      { userPoolId: process.env.USER_POOL_ID!, clientId: process.env.USER_POOL_CLIENT_ID! },
+      {
+        store: new DynamoOverrideStore(doc, overridesTable),
+        rebuild: new DynamoRebuildState(doc, overridesTable),
+        loadRaws: () => new DynamoRawStore(doc, process.env.RAW_TABLE!).latest(),
+        requestRebuild: async () => {
+          await lambda.send(new InvokeCommand({ FunctionName: process.env.REBUILD_FUNCTION!, InvocationType: "Event" }));
+        },
+      },
+    );
+  })();
   return (await cached)(event);
 };
