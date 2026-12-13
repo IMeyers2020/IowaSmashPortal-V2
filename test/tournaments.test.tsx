@@ -1,12 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
 import { TournamentsRoute } from "../src/tournaments/TournamentsRoute";
+import { RegionsNav, RegionsRoute } from "../src/regions/RegionsRoute";
 
 // "Now" is Wed 2026-03-11 12:00 Central. Latest completed Week = Mon 2026-03-02.
 const NOW = Math.floor(new Date("2026-03-11T12:00:00-05:00").getTime() / 1000);
 const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
 
 const t = (id: number, name: string, iso: string, weekStart: string) => ({
-  id, slug: name.toLowerCase().replace(/ /g, "-"), name, startAt: at(iso), weekStart, city: "Ames", entrants: 8,
+  id, slug: name.toLowerCase().replace(/ /g, "-"), name, startAt: at(iso), weekStart, city: "Ames", region: "ames", entrants: 8,
 });
 
 function stub(files: Record<string, unknown>) {
@@ -70,6 +71,79 @@ describe("Tournaments list", () => {
     stub({ "tournaments/index.json": { schemaVersion: 1, tournaments: lastWeek } });
     render(<TournamentsRoute pathname="/tournaments" search="?q=zzz" now={NOW} />);
     expect(await screen.findByText("No tournaments found")).toBeInTheDocument();
+  });
+});
+
+describe("Tournaments filters", () => {
+  const dm = { ...t(7, "Des Moines Showdown", "2026-02-20T19:00:00-06:00", "2026-02-16"), region: "des-moines-metro" };
+  const online = { ...t(8, "Online Cup", "2026-01-10T19:00:00-06:00", "2026-01-05"), region: null };
+  const all = {
+    "tournaments/index.json": { schemaVersion: 1, tournaments: [...lastWeek, older, dm, online] },
+    "regions/index.json": { schemaVersion: 1, regions: [{ slug: "des-moines-metro", name: "Des Moines Metro" }] },
+  };
+
+  it("filters by Region across all weeks and keeps it in pagination/URL state", async () => {
+    stub(all);
+    render(<TournamentsRoute pathname="/tournaments" search="?region=des-moines-metro" now={NOW} />);
+    await screen.findByText("Des Moines Showdown");
+    expect(screen.queryByText("Ames Weekly 10")).toBeNull();
+    await screen.findByRole("option", { name: "Des Moines Metro" });
+    expect(screen.getByLabelText("Region")).toHaveValue("des-moines-metro");
+  });
+
+  it("filters by an inclusive date range", async () => {
+    stub(all);
+    render(<TournamentsRoute pathname="/tournaments" search="?from=2026-02-18&to=2026-02-20" now={NOW} />);
+    await screen.findByText("Des Moines Showdown");
+    expect(screen.getByText("Old Tournament")).toBeInTheDocument();
+    expect(screen.queryByText("Online Cup")).toBeNull();
+    expect(screen.queryByText("Ames Weekly 10")).toBeNull();
+    expect(screen.getByLabelText("From")).toHaveValue("2026-02-18");
+  });
+
+  it("clamps the start of the range to 2023-01-01", async () => {
+    stub(all);
+    render(<TournamentsRoute pathname="/tournaments" search="?from=2020-01-01" now={NOW} />);
+    await screen.findByText("Online Cup");
+    expect(screen.getByLabelText("From")).toHaveAttribute("min", "2023-01-01");
+    expect(screen.getByLabelText("From")).toHaveValue("2023-01-01");
+  });
+
+  it("lists Regions in the filter, loaded from the Regions snapshot", async () => {
+    stub(all);
+    render(<TournamentsRoute pathname="/tournaments" search="?q=a" now={NOW} />);
+    expect(await screen.findByRole("option", { name: "Des Moines Metro" })).toHaveValue("des-moines-metro");
+  });
+});
+
+describe("Regions", () => {
+  const regions = { "regions/index.json": { schemaVersion: 1, regions: [{ slug: "ames", name: "Ames" }, { slug: "dubuque", name: "Dubuque" }] } };
+
+  it("nav lists every Region linking to its page", async () => {
+    stub(regions);
+    render(<RegionsNav />);
+    expect(await screen.findByRole("link", { name: "Dubuque" })).toHaveAttribute("href", "/regions/dubuque");
+    expect(screen.getByRole("link", { name: "Ames" })).toHaveAttribute("href", "/regions/ames");
+  });
+
+  it("Region page shows its 10 most recent tournaments and a see-all link", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...t(200 + i, `Ames Event ${i}`, `2026-02-${String(i + 1).padStart(2, "0")}T19:00:00-06:00`, "2026-02-02"), region: "ames" }));
+    const other = { ...t(300, "Dubuque Open", "2026-03-01T19:00:00-06:00", "2026-02-23"), region: "dubuque" };
+    stub({ ...regions, "tournaments/index.json": { schemaVersion: 1, tournaments: [...many, other] } });
+    render(<RegionsRoute pathname="/regions/ames" />);
+    expect(await screen.findByRole("heading", { name: "Ames" })).toBeInTheDocument();
+    const items = await screen.findAllByRole("listitem");
+    const names = items.map((li) => li.textContent ?? "").filter((x) => x.includes("Ames Event"));
+    expect(names).toHaveLength(10);
+    expect(names[0]).toContain("Ames Event 11");
+    expect(screen.queryByText("Dubuque Open")).toBeNull();
+    expect(screen.getByRole("link", { name: /see all/i })).toHaveAttribute("href", "/tournaments?region=ames");
+  });
+
+  it("shows not-found for an unknown Region", async () => {
+    stub(regions);
+    render(<RegionsRoute pathname="/regions/nope" />);
+    expect(await screen.findByText(/couldn.t find that region/i)).toBeInTheDocument();
   });
 });
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AuthNav } from "./AuthNav";
+import { RegionsNav } from "../regions/RegionsRoute";
 
 export const MANIFEST_URL = "/snapshots/manifest.json";
 
@@ -33,6 +34,7 @@ export function Home() {
     <>
       <header>
         <AuthNav />
+        <RegionsNav />
       </header>
       <main>
         <h1>Iowa Smash Portal</h1>
