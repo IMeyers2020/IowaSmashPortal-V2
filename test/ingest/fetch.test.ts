@@ -33,7 +33,7 @@ describe("fetchIowaTournaments", () => {
     const { client } = fakeClient();
     const [t] = await fetchIowaTournaments(client, { afterDate: 0, now });
     expect(t.events.map((e) => e.id)).toEqual([1001]);
-    expect(t.events[0].standings[0]).toEqual({ placement: 1, entrantId: 11, playerId: 501, gamerTag: "Alice", seed: 2 });
+    expect(t.events[0].standings[0]).toEqual({ placement: 1, entrantId: 11, playerId: 501, gamerTag: "Alice", seed: 2, location: { state: "IA", city: "Ames" } });
   });
 
   it("identifies DQ sets and byes and does not mark real sets", async () => {

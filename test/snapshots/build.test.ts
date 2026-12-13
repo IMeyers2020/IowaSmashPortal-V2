@@ -28,7 +28,7 @@ const opts = { generatedAt: "2026-03-10T10:00:00.000Z" };
 describe("buildSnapshots", () => {
   it("writes a manifest, a tournaments index and one file per tournament", () => {
     const files = buildSnapshots([raw()], opts);
-    expect(Object.keys(files).sort()).toEqual(["manifest.json", "tournaments/100.json", "tournaments/index.json"]);
+    expect(Object.keys(files).sort()).toEqual(["manifest.json", "players/index.json", "tournaments/100.json", "tournaments/index.json"]);
     expect(parse(files, "manifest.json")).toMatchObject({ dataUpdatedAt: "2026-03-10T10:00:00.000Z" });
     expect(parse(files, "tournaments/index.json").tournaments[0]).toMatchObject({
       id: 100, slug: "ames-weekly-12", name: "Ames Weekly 12", entrants: 3,
@@ -42,9 +42,9 @@ describe("buildSnapshots", () => {
       startggUrl: "https://www.start.gg/tournament/ames-weekly-12",
     });
     expect(t.standings).toEqual([
-      { placement: 1, playerId: 501, gamerTag: "Alice", seed: 3, delta: 2 },
-      { placement: 2, playerId: 502, gamerTag: "Bob", seed: 1, delta: -1 },
-      { placement: 3, playerId: 503, gamerTag: "Cy", seed: null, delta: null },
+      { placement: 1, playerId: 501, gamerTag: "Alice", seed: 3, delta: 2, iowaPlayer: false },
+      { placement: 2, playerId: 502, gamerTag: "Bob", seed: 1, delta: -1, iowaPlayer: false },
+      { placement: 3, playerId: 503, gamerTag: "Cy", seed: null, delta: null, iowaPlayer: false },
     ]);
   });
 
@@ -68,5 +68,32 @@ describe("buildSnapshots", () => {
 
   it("is deterministic so unchanged data produces identical files", () => {
     expect(buildSnapshots([raw()], opts)).toEqual(buildSnapshots([raw()], opts));
+  });
+
+  describe("players", () => {
+    const withLoc = (): RawTournament => {
+      const t = raw();
+      t.events[0].standings = [
+        { placement: 1, entrantId: 1, playerId: 501, gamerTag: "Alice", seed: 3, location: { state: "IA", city: "Ames" } },
+        { placement: 2, entrantId: 2, playerId: 502, gamerTag: "Bob", seed: 1, location: { state: "NE", city: "Omaha" } },
+      ];
+      t.events[0].sets = [{ id: "s", round: 1, winnerEntrantId: 1, displayScore: "3-0", isDq: false, isBye: false, slots: [{ entrantId: 1, seed: 3 }, { entrantId: 2, seed: 1 }] }];
+      return t;
+    };
+
+    it("publishes a Player page and search index entry for every Iowa Player, with no rank", () => {
+      const files = buildSnapshots([withLoc()], opts);
+      expect(parse(files, "players/index.json").players).toEqual([{ id: 501, slug: "alice", gamerTag: "Alice", region: null }]);
+      const p = parse(files, "players/501.json");
+      expect(p).toMatchObject({ gamerTag: "Alice", main: null, secondary: null, setsWon: 1, setsPlayed: 1, winRate: 1, startggUrl: "https://www.start.gg/user/501" });
+      expect(p).not.toHaveProperty("rank");
+      expect(p.history).toEqual([{ tournamentId: 100, tournamentSlug: "ames-weekly-12", tournamentName: "Ames Weekly 12", startAt: expect.any(Number), placement: 1, seed: 3 }]);
+      expect(files["players/502.json"]).toBeUndefined();
+    });
+
+    it("flags only Iowa Players as linkable on Tournament standings", () => {
+      const t = parse(buildSnapshots([withLoc()], opts), "tournaments/100.json");
+      expect(t.standings.map((s: any) => [s.gamerTag, s.iowaPlayer])).toEqual([["Alice", true], ["Bob", false]]);
+    });
   });
 });

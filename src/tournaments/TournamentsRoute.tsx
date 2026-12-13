@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { TournamentSnapshot, TournamentSummary } from "../snapshots/build";
+import { playerSlug, type TournamentSnapshot, type TournamentSummary } from "../snapshots/build";
 import { selectTournaments } from "./list";
 
 const SNAPSHOTS = "/snapshots/";
@@ -151,7 +151,7 @@ function TournamentPage({ id }: { id: number }) {
           {t.standings.map((s) => (
             <tr key={`${s.placement}-${s.gamerTag}`}>
               <td>{s.placement}</td>
-              <td>{s.gamerTag}</td>
+              <td>{s.iowaPlayer && s.playerId != null ? <a href={`/players/${s.playerId}/${playerSlug(s.gamerTag)}`}>{s.gamerTag}</a> : s.gamerTag}</td>
               <td>{s.seed ?? "—"}</td>
               <td>{formatDelta(s.delta)}</td>
             </tr>

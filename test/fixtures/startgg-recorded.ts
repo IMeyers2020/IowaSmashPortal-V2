@@ -46,7 +46,7 @@ export const standings1001 = {
     standings: {
       pageInfo: { totalPages: 1 },
       nodes: [
-        { placement: 1, entrant: { id: 11, name: "Sponsor | Alice", initialSeedNum: 2, participants: [{ player: { id: 501, gamerTag: "Alice" } }] } },
+        { placement: 1, entrant: { id: 11, name: "Sponsor | Alice", initialSeedNum: 2, participants: [{ player: { id: 501, gamerTag: "Alice", user: { location: { state: "IA", city: "Ames" } } } }] } },
         { placement: 2, entrant: { id: 12, name: "Bob", initialSeedNum: 1, participants: [{ player: { id: 502, gamerTag: "Bob" } }] } },
         { placement: 3, entrant: { id: 13, name: "Cy", initialSeedNum: 4, participants: [{ player: { id: 503, gamerTag: "Cy" } }] } },
         { placement: 4, entrant: { id: 14, name: "Di", initialSeedNum: 3, participants: [{ player: { id: 504, gamerTag: "Di" } }] } },

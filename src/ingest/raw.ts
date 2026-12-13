@@ -5,6 +5,8 @@ export interface RawStanding {
   playerId: number | null;
   gamerTag: string;
   seed: number | null;
+  /** The player's StartGG profile location (privacy-dependent, often missing). */
+  location?: { state: string | null; city: string | null } | null;
 }
 export interface RawSet {
   id: string;
