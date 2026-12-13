@@ -212,7 +212,9 @@ function addRankings(files: Record<string, string>, raws: RawTournament[], opts:
   const thisYear = +new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric" }).format(new Date(opts.generatedAt));
   const resolver = opts.resolver ?? configRegionResolver(REGIONS);
   // Stamp with the newest data covered, not the build time, so unchanged rankings keep an identical hash.
-  const latest = Math.max(0, ...raws.filter((t) => t.addrState === "IA").map((t) => t.startAt));
+  // Tournaments that have not started yet are ignored so the stamp is never in the future.
+  const builtAt = Math.floor(new Date(opts.generatedAt).getTime() / 1000);
+  const latest = Math.max(0, ...raws.filter((t) => t.addrState === "IA" && t.startAt <= builtAt).map((t) => t.startAt));
   const asOf = latest ? new Date(latest * 1000).toISOString() : opts.generatedAt;
   const periods: Record<RankingPeriod, { year: number | null; setYears?: { from: number; to: number } }> = {
     "this-year": { year: thisYear, setYears: { from: thisYear, to: thisYear } },

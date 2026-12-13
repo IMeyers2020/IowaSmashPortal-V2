@@ -138,6 +138,14 @@ describe("rankings snapshots", () => {
   const files = () => buildSnapshots(data(), opts);
   const tags = (f: Record<string, string>, path: string) => JSON.parse(f[path]).entries.map((e: { gamerTag: string }) => e.gamerTag);
 
+  it("never stamps 'as of' with a future (not yet started) tournament, and stays stable as time passes", () => {
+    const upcoming = mk(3, "2026-06-01T19:00:00-05:00", [[1, "Alice", "Ames"], [2, "Bob", "Ames"]], [[1, 2, 1]]);
+    const a = buildSnapshots([...data(), upcoming], opts);
+    expect(parse(a, "rankings/statewide/this-year.json").asOf).toBe("2026-02-05T01:00:00.000Z");
+    const later = buildSnapshots([...data(), upcoming], { ...opts, generatedAt: new Date(new Date(opts.generatedAt).getTime() + 3600_000).toISOString() });
+    expect(later["rankings/statewide/this-year.json"]).toBe(a["rankings/statewide/this-year.json"]);
+  });
+
   it("publishes statewide and per-Region files for this year, last year and all-time, stamped 'as of'", () => {
     const f = files();
     const s = parse(f, "rankings/statewide/this-year.json");
