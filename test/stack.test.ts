@@ -18,6 +18,12 @@ describe("PortalStack (ADR 0001 constraints)", () => {
     });
   });
 
+  it("rewrites tournament URLs to the exported tournaments page", () => {
+    template.hasResourceProperties("AWS::CloudFront::Function", {
+      FunctionCode: Match.stringLikeRegexp("/tournaments\\.html"),
+    });
+  });
+
   it("serves both buckets through one CloudFront distribution with a friendly 404", () => {
     template.resourceCountIs("AWS::CloudFront::Distribution", 1);
     template.hasResourceProperties("AWS::CloudFront::Distribution", {
@@ -77,6 +83,41 @@ describe("PortalStack (ADR 0001 constraints)", () => {
       ReservedConcurrentExecutions: 2,
       Environment: { Variables: Match.objectLike({ USER_POOL_ID: Match.anyValue(), USER_POOL_CLIENT_ID: Match.anyValue() }) },
       VpcConfig: Match.absent(),
+    });
+  });
+
+  describe("ingest wiring", () => {
+    const fns = Object.values(template.findResources("AWS::Lambda::Function")) as any[];
+    const ingest = fns.find((f) => f.Properties.Environment?.Variables?.RAW_TABLE);
+
+    it("has an on-demand raw table with no KMS key and retained data", () => {
+      template.hasResourceProperties("AWS::DynamoDB::Table", {
+        BillingMode: "PAY_PER_REQUEST",
+        KeySchema: [{ AttributeName: "pk", KeyType: "HASH" }, { AttributeName: "sk", KeyType: "RANGE" }],
+        SSESpecification: Match.absent(),
+      });
+      template.resourceCountIs("AWS::KMS::Key", 0);
+      template.resourceCountIs("AWS::SecretsManager::Secret", 0);
+    });
+
+    it("has an invokable ingest Lambda outside a VPC with no function URL of its own", () => {
+      expect(ingest).toBeDefined();
+      expect(ingest.Properties.VpcConfig).toBeUndefined();
+      expect(ingest.Properties.Timeout).toBe(900);
+      expect(ingest.Properties.ReservedConcurrentExecutions).toBe(1);
+      expect(Object.keys(ingest.Properties.Environment.Variables).sort()).toEqual(
+        ["RAW_TABLE", "SNAPSHOT_BUCKET", "TOKEN_PARAM"].sort(),
+      );
+      template.resourceCountIs("AWS::Lambda::Url", 1); // admin only
+    });
+
+    it("references the token by SSM name, never by value, and grants least-privilege access", () => {
+      expect(JSON.stringify(ingest.Properties.Environment.Variables.TOKEN_PARAM)).toContain("/iowa-smash-portal/startgg-token");
+      template.resourceCountIs("AWS::SSM::Parameter", 0);
+      const policies = JSON.stringify(template.findResources("AWS::IAM::Policy"));
+      expect(policies).toContain("ssm:GetParameter");
+      expect(policies).toContain("dynamodb:PutItem");
+      expect(policies).toContain("s3:PutObject");
     });
   });
 });

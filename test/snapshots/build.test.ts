@@ -1,0 +1,72 @@
+import { buildSnapshots } from "../../src/snapshots/build";
+import type { RawTournament } from "../../src/ingest/raw";
+
+const central = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
+
+function raw(over: Partial<RawTournament> = {}): RawTournament {
+  return {
+    id: 100, name: "Ames Weekly 12", slug: "tournament/ames-weekly-12",
+    startAt: central("2026-03-04T19:00:00-06:00"),
+    venueName: "Memorial Union", venueAddress: "Ames, IA", city: "Ames", addrState: "IA", isOnline: false,
+    events: [
+      {
+        id: 1, name: "Ultimate Singles", numEntrants: 3,
+        standings: [
+          { placement: 2, entrantId: 2, playerId: 502, gamerTag: "Bob", seed: 1 },
+          { placement: 1, entrantId: 1, playerId: 501, gamerTag: "Alice", seed: 3 },
+          { placement: 3, entrantId: 3, playerId: 503, gamerTag: "Cy", seed: null },
+        ],
+        sets: [],
+      },
+    ],
+    ...over,
+  };
+}
+const parse = (files: Record<string, string>, path: string) => JSON.parse(files[path]);
+const opts = { generatedAt: "2026-03-10T10:00:00.000Z" };
+
+describe("buildSnapshots", () => {
+  it("writes a manifest, a tournaments index and one file per tournament", () => {
+    const files = buildSnapshots([raw()], opts);
+    expect(Object.keys(files).sort()).toEqual(["manifest.json", "tournaments/100.json", "tournaments/index.json"]);
+    expect(parse(files, "manifest.json")).toMatchObject({ dataUpdatedAt: "2026-03-10T10:00:00.000Z" });
+    expect(parse(files, "tournaments/index.json").tournaments[0]).toMatchObject({
+      id: 100, slug: "ames-weekly-12", name: "Ames Weekly 12", entrants: 3,
+    });
+  });
+
+  it("builds sorted standings with seed-vs-placement delta (seed minus placement)", () => {
+    const t = parse(buildSnapshots([raw()], opts), "tournaments/100.json");
+    expect(t).toMatchObject({
+      id: 100, name: "Ames Weekly 12", venue: "Memorial Union", city: "Ames",
+      startggUrl: "https://www.start.gg/tournament/ames-weekly-12",
+    });
+    expect(t.standings).toEqual([
+      { placement: 1, playerId: 501, gamerTag: "Alice", seed: 3, delta: 2 },
+      { placement: 2, playerId: 502, gamerTag: "Bob", seed: 1, delta: -1 },
+      { placement: 3, playerId: 503, gamerTag: "Cy", seed: null, delta: null },
+    ]);
+  });
+
+  it("assigns tournaments to the Monday-Sunday Central week of their start", () => {
+    const sunNight = raw({ id: 1, startAt: central("2026-03-08T23:30:00-05:00") }); // Sun, DST in effect
+    const monMorning = raw({ id: 2, startAt: central("2026-03-09T00:30:00-05:00") });
+    const idx = parse(buildSnapshots([sunNight, monMorning], opts), "tournaments/index.json");
+    const week = Object.fromEntries(idx.tournaments.map((t: any) => [t.id, t.weekStart]));
+    expect(week).toEqual({ 1: "2026-03-02", 2: "2026-03-09" });
+  });
+
+  it("excludes non-Iowa tournaments, orders index newest first, and handles events-less tournaments", () => {
+    const files = buildSnapshots(
+      [raw({ id: 1, addrState: "NE" }), raw({ id: 2, startAt: 10 * 86400, events: [] }), raw({ id: 3 })],
+      opts,
+    );
+    const idx = parse(files, "tournaments/index.json").tournaments;
+    expect(idx.map((t: any) => t.id)).toEqual([3, 2]);
+    expect(parse(files, "tournaments/2.json").standings).toEqual([]);
+  });
+
+  it("is deterministic so unchanged data produces identical files", () => {
+    expect(buildSnapshots([raw()], opts)).toEqual(buildSnapshots([raw()], opts));
+  });
+});
