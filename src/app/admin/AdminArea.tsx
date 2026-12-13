@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PlayersTab } from "./PlayersTab";
 import { getSession, isAdmin, type Session } from "../../lib/auth";
 
 const TABS = ["Players", "Needs a main", "Fantasy tournaments"] as const;
@@ -24,7 +25,7 @@ export function AdminArea() {
       </div>
       <section role="tabpanel">
         <h2>{tab}</h2>
-        <p>Coming soon.</p>
+        {tab === "Players" ? <PlayersTab token={session!.idToken} /> : <p>Coming soon.</p>}
       </section>
     </main>
   );
