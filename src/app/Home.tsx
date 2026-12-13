@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AuthNav } from "./AuthNav";
 import { GAME_LINKS } from "./SiteNav";
 import type { RankingsSnapshot, TournamentSummary, WeekSnapshot } from "../snapshots/build";
-import { dateFmt, tournamentHref, useSnapshot } from "../tournaments/TournamentsRoute";
+import { dateFmt, tournamentHref, useSnapshot } from "../lib/snapshots";
 import { UpsetItem } from "../weekly/WeeklyRoute";
 
 export const MANIFEST_URL = "/snapshots/manifest.json";

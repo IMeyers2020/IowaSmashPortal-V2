@@ -172,6 +172,16 @@ describe("Tournament page", () => {
     ]);
   });
 
+  it("shows the tournament's Region by name, not slug", async () => {
+    stub({
+      "tournaments/1.json": { ...snapshot, region: "central-iowa" },
+      "regions/index.json": { schemaVersion: 1, regions: [{ slug: "central-iowa", name: "Central Iowa" }] },
+    });
+    render(<TournamentsRoute pathname="/tournaments/1/ames-weekly-10" search="" now={NOW} />);
+    expect(await screen.findByText(/Central Iowa/)).toBeInTheDocument();
+    expect(screen.queryByText(/central-iowa/)).toBeNull();
+  });
+
   it("ignores the cosmetic slug", async () => {
     stub({ "tournaments/1.json": snapshot });
     render(<TournamentsRoute pathname="/tournaments/1/some-other-slug" search="" now={NOW} />);

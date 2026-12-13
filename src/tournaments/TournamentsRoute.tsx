@@ -1,38 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { playerSlug, type TournamentSnapshot, type TournamentSummary } from "../snapshots/build";
 import { MIN_DATE, selectTournaments } from "./list";
+import { dateFmt, tournamentHref, useRegionName, useSnapshot } from "../lib/snapshots";
 import { UpsetItem } from "../weekly/WeeklyRoute";
-
-const SNAPSHOTS = "/snapshots/";
-
-async function load<T>(path: string): Promise<T | null> {
-  try {
-    const res = await fetch(SNAPSHOTS + path);
-    return res.ok ? ((await res.json()) as T) : null;
-  } catch {
-    return null;
-  }
-}
-
-type State<T> = { status: "loading" } | { status: "missing" } | { status: "ready"; data: T };
-
-export function useSnapshot<T>(path: string | null): State<T> {
-  const [state, setState] = useState<State<T>>({ status: "loading" });
-  useEffect(() => {
-    if (path === null) return setState({ status: "missing" });
-    let cancelled = false;
-    setState({ status: "loading" });
-    load<T>(path).then((data) => !cancelled && setState(data ? { status: "ready", data } : { status: "missing" }));
-    return () => {
-      cancelled = true;
-    };
-  }, [path]);
-  return state;
-}
-
-export const tournamentHref = (t: { id: number; slug: string }) => `/tournaments/${t.id}/${t.slug}`;
 
 function href(params: Record<string, string | undefined>): string {
   const sp = new URLSearchParams();
@@ -46,9 +17,6 @@ function shiftWeek(weekStart: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-
-export const dateFmt = (unix: number) =>
-  new Date(unix * 1000).toLocaleDateString("en-US", { timeZone: "America/Chicago", dateStyle: "medium" });
 
 function TournamentRow({ t }: { t: TournamentSummary }) {
   return (
@@ -144,6 +112,7 @@ function NotFoundTournament() {
 
 function TournamentPage({ id }: { id: number }) {
   const state = useSnapshot<TournamentSnapshot>(`tournaments/${id}.json`);
+  const regionName = useRegionName();
   if (state.status === "loading") return <p>Loading tournament…</p>;
   if (state.status === "missing") return <NotFoundTournament />;
   const t = state.data;
@@ -154,6 +123,7 @@ function TournamentPage({ id }: { id: number }) {
         {dateFmt(t.startAt)}
         {t.venue ? ` · ${t.venue}` : ""}
         {t.city ? `, ${t.city}` : ""}
+        {t.region ? ` · ${regionName(t.region)}` : ""}
       </p>
       <p>
         <a href={t.startggUrl}>View on StartGG</a>

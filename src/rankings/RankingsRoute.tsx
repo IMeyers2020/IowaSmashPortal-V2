@@ -1,7 +1,7 @@
 "use client";
 
 import type { RankingsSnapshot } from "../snapshots/build";
-import { useSnapshot } from "../tournaments/TournamentsRoute";
+import { useSnapshot } from "../lib/snapshots";
 
 const PERIOD_LABELS = { "this-year": "This year", "last-year": "Last year", "all-time": "All-time" } as const;
 type Period = keyof typeof PERIOD_LABELS;
