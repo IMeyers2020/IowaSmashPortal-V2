@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { playerSlug, type TournamentSnapshot, type TournamentSummary } from "../snapshots/build";
 import { MIN_DATE, selectTournaments } from "./list";
-import { RegionsNav } from "../regions/RegionsRoute";
 import { UpsetItem } from "../weekly/WeeklyRoute";
 
 const SNAPSHOTS = "/snapshots/";
@@ -190,7 +189,7 @@ function TournamentPage({ id }: { id: number }) {
 /** Routes /tournaments (list) and /tournaments/<startgg id>/<cosmetic slug> (detail). Props mirror the URL. */
 export function TournamentsRoute({ pathname, search, now }: { pathname: string; search: string; now: number }) {
   const [, id] = /^\/tournaments\/([^/]+)/.exec(pathname) ?? [];
-  return <main><RegionsNav />{id === undefined ? <>
+  return <main>{id === undefined ? <>
     <h1>Tournaments</h1>
     <TournamentsList search={search} now={now} />
   </> : /^\d+$/.test(id) ? <TournamentPage id={Number(id)} /> : <NotFoundTournament />}</main>;

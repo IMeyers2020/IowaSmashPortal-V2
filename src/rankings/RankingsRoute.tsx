@@ -1,7 +1,6 @@
 "use client";
 
 import type { RankingsSnapshot } from "../snapshots/build";
-import { RegionsNav } from "../regions/RegionsRoute";
 import { useSnapshot } from "../tournaments/TournamentsRoute";
 
 const PERIOD_LABELS = { "this-year": "This year", "last-year": "Last year", "all-time": "All-time" } as const;
@@ -55,7 +54,6 @@ export function RankingsRoute({ search }: { search: string }) {
   const ready = regions.status !== "loading";
   return (
     <main>
-      <RegionsNav />
       <h1>Rankings</h1>
       <form method="get" action="/rankings">
         <label>

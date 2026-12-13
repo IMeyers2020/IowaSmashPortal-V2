@@ -73,9 +73,7 @@ function RegionPage({ slug }: { slug: string }) {
 export function RegionsRoute({ pathname }: { pathname: string }) {
   const [, slug] = /^\/regions\/([^/]+)/.exec(pathname) ?? [];
   return (
-    <main>
-      <RegionsNav />
-      {slug ? <RegionPage slug={slug} /> : <NotFoundRegion />}
+    <main>      {slug ? <RegionPage slug={slug} /> : <NotFoundRegion />}
     </main>
   );
 }
