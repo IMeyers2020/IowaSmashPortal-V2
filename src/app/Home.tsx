@@ -10,6 +10,8 @@ import { UpsetItem } from "../weekly/WeeklyRoute";
 export const UPCOMING_COUNT = 5;
 export const TOP_PLAYERS_COUNT = 10;
 
+type WeekIndex = { latestCompleted: string };
+
 function LastWeek() {
   const index = useSnapshot<WeekIndex>("weeks/index.json");
   const target = index.status === "ready" ? index.data.latestCompleted : null;

@@ -81,6 +81,7 @@ export interface WeekSnapshot {
   schemaVersion: number;
   weekStart: string;
   inProgress: boolean;
+  /** Qualifying tournaments only (at least one event with MIN_WEEKLY_ENTRANTS+ entrants). */
   tournaments: Array<{ id: number; slug: string; name: string; region: string | null; startAt: number }>;
   /** Empty while the Week is in progress. */
   winners: WeekWinner[];
@@ -282,7 +283,7 @@ function buildWeeks(iowa: RawTournament[], summaries: TournamentSummary[], gener
       schemaVersion: SCHEMA_VERSION,
       weekStart,
       inProgress,
-      tournaments: ts.map((t) => ({ id: t.id, slug: summaryById.get(t.id)!.slug, name: t.name, region: summaryById.get(t.id)!.region, startAt: t.startAt })),
+      tournaments: ts.filter((t) => t.events.some((e) => e.numEntrants >= MIN_WEEKLY_ENTRANTS)).map((t) => ({ id: t.id, slug: summaryById.get(t.id)!.slug, name: t.name, region: summaryById.get(t.id)!.region, startAt: t.startAt })),
       winners,
       upsets: ranked.filter((u) => kept.has(u)),
     };
